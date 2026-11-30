@@ -46,7 +46,8 @@ def get_team_logo(team_name):
     if 'alpine' in t: return "assets/logos/alpine.png"
     if 'williams' in t: return "assets/logos/williams.png"
     if 'rb' in t or 'racing bulls' in t or 'alphatauri' in t: return "assets/logos/rb.png"
-    if 'sauber' in t or 'alfa' in t or 'kick' in t or 'audi' in t: return "assets/logos/audi.png"
+    if 'audi' in t: return "assets/logos/audi.png"
+    if 'sauber' in t or 'alfa' in t or 'kick' in t: return "assets/logos/kicksauber.png"
     if 'haas' in t: return "assets/logos/haas.png"
     if 'cadillac' in t: return "assets/logos/cadillac.png"
     return ""
@@ -1005,3 +1006,334 @@ def render_tyre_analysis(season, driver, team_color):
     st.caption("Source: OpenF1 race tyre stints, saved locally in for1sight_warehouse/tyre_stints. Counts represent recorded stint laps, not tyre-specific race wins or win rates; those cannot be inferred reliably from stint data alone.")
 
 
+# ======================================================================
+# SHARED TEAM IDENTITY, IMAGES AND SEASON DATA
+# Used by pages/1_Historical_Performance.py. The Drivers & Teams page still
+# has its own copy of the team helpers and can be switched to these later.
+# ======================================================================
+import io
+import mimetypes
+from difflib import SequenceMatcher
+
+# identity: (logo file, car file stems, default colour, {season: colour})
+# Colours follow the official F1 / OpenF1 team colours found in the project roster files.
+TEAM_STYLE = {
+    "redbull": ("redbull.png", ["redbullracing", "redbull"], "#3671C6", {2025: "#4781D7", 2026: "#4781D7"}),
+    "ferrari": ("ferrari.png", ["ferrari", "ferarri"], "#E8002D", {2025: "#ED1131", 2026: "#ED1131"}),
+    "mercedes": ("mercedes.png", ["mercedes"], "#27F4D2", {2025: "#00D7B6", 2026: "#00D7B6"}),
+    "mclaren": ("mclaren.png", ["mclaren"], "#FF8000", {2025: "#F47600", 2026: "#F47600"}),
+    "astonmartin": ("astonmartin.png", ["astonmartin"], "#229971", {}),
+    "alpine": ("alpine.png", ["alpine"], "#0093CC", {2025: "#00A1E8", 2026: "#00A1E8"}),
+    "williams": ("williams.png", ["williams"], "#64C4FF", {2025: "#1868DB", 2026: "#1868DB"}),
+    "haas": ("haas.png", ["haas"], "#B6BABD", {2025: "#9C9FA2", 2026: "#9C9FA2"}),
+    "racingbulls": ("rb.png", ["racingbulls", "rb", "visacashapprb", "alphatauri"], "#6692FF", {2025: "#6C98FF", 2026: "#6C98FF"}),
+    "kicksauber": ("kicksauber.png", ["kicksauber", "sauber", "stakef1"], "#52E252", {}),
+    "audi": ("audi.png", ["audi"], "#F50537", {}),
+    "cadillac": ("cadillac.png", ["cadillac"], "#909090", {}),
+}
+TEAM_DISPLAY = {
+    "redbull": "Red Bull", "ferrari": "Ferrari", "mercedes": "Mercedes", "mclaren": "McLaren",
+    "astonmartin": "Aston Martin", "alpine": "Alpine", "williams": "Williams", "haas": "Haas",
+    "racingbulls": "Racing Bulls", "kicksauber": "Kick Sauber", "audi": "Audi", "cadillac": "Cadillac",
+}
+
+
+def _akey(value):
+    norm = unicodedata.normalize("NFKD", str(value).lower()).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", norm)
+
+
+def team_identity(team_name):
+    """Era-specific identity, e.g. 'Sauber' (2024-25) -> kicksauber, 'Audi' (2026) -> audi."""
+    t = str(team_name).lower()
+    if "cadillac" in t:
+        return "cadillac"
+    if "audi" in t:
+        return "audi"
+    if "sauber" in t or "kick" in t or "alfa" in t or "stake" in t:
+        return "kicksauber"
+    if "red bull" in t or "rbr" in t:
+        return "redbull"
+    if "alphatauri" in t or "racing bulls" in t or "visa" in t or re.search(r"\brb\b", t):
+        return "racingbulls"
+    for key, needle in (("ferrari", "ferrari"), ("mclaren", "mclaren"), ("mercedes", "mercedes"),
+                        ("astonmartin", "aston"), ("alpine", "alpine"), ("williams", "williams"), ("haas", "haas")):
+        if needle in t:
+            return key
+    return _akey(team_name)
+
+
+def team_lineage(team_name):
+    """Same entry across rebrands (Alfa Romeo -> Kick Sauber -> Audi, AlphaTauri -> RB)."""
+    ident = team_identity(team_name)
+    return {"kicksauber": "sauber", "audi": "sauber", "racingbulls": "rb"}.get(ident, ident)
+
+
+def team_short_name(team_name):
+    return TEAM_DISPLAY.get(team_identity(team_name)) or " ".join(str(team_name).split()[:2]) or "Team"
+
+
+def safe_hex(value, fallback="#888888"):
+    raw = str(value or "").strip().lstrip("#")
+    return f"#{raw}" if re.fullmatch(r"[0-9a-fA-F]{6}", raw) else fallback
+
+
+def lighten_hex(hex_color, amount=0.45):
+    c = safe_hex(hex_color).lstrip("#")
+    r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+    r, g, b = (round(v + (255 - v) * amount) for v in (r, g, b))
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def team_colour_for(team_name, drivers=None, season=None):
+    """Season-correct constructor colour; roster colour is only a fallback for unknown teams."""
+    style = TEAM_STYLE.get(team_identity(team_name))
+    if style:
+        try:
+            return style[3].get(int(season), style[2]) if season is not None else style[2]
+        except (TypeError, ValueError):
+            return style[2]
+    raw = (drivers[0].get("team_colour") if drivers else "") or get_fallback_color(team_name)
+    return safe_hex(raw)
+
+
+def team_logo_file(team_name):
+    style = TEAM_STYLE.get(team_identity(team_name))
+    path = PROJECT_ROOT / "assets" / "logos" / style[0] if style else None
+    return path if path and path.is_file() else None
+
+
+@st.cache_data(show_spinner=False)
+def _image_data_uri(path_str, modified_ns, max_width, as_jpeg):
+    path = Path(path_str)
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.load()
+            if im.width > max_width:
+                im = im.resize((max_width, max(1, int(im.height * max_width / im.width))), Image.LANCZOS)
+            buf = io.BytesIO()
+            if as_jpeg:
+                im.convert("RGB").save(buf, format="JPEG", quality=86, optimize=True)
+                mime = "image/jpeg"
+            else:
+                im.convert("RGBA").save(buf, format="PNG", optimize=True)
+                mime = "image/png"
+        return f"data:{mime};base64,{base64.b64encode(buf.getvalue()).decode()}"
+    except Exception:
+        try:
+            mime = mimetypes.guess_type(path.name)[0] or "image/png"
+            return f"data:{mime};base64,{base64.b64encode(path.read_bytes()).decode()}"
+        except OSError:
+            return ""
+
+
+def image_uri(path, max_width=360, as_jpeg=False):
+    """Cached, down-scaled data URI for a local image ('' when missing)."""
+    if not path:
+        return ""
+    path = Path(path)
+    if not path.is_file():
+        return ""
+    return _image_data_uri(str(path), path.stat().st_mtime_ns, max_width, as_jpeg)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def find_car_image(team_name, season):
+    """This team's own car image; never borrows another era's livery (Audi vs Kick Sauber)."""
+    car_dir = PROJECT_ROOT / "assets" / "cars"
+    ident = team_identity(team_name)
+    style = TEAM_STYLE.get(ident)
+    if not car_dir.is_dir() or not style:
+        return ""
+    own = set(style[1])
+    others = {stem for key, value in TEAM_STYLE.items() if key != ident for stem in value[1]}
+    best = None
+    for path in car_dir.rglob("*"):
+        if path.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+            continue
+        key = _akey(path.stem)
+        folders = [_akey(p) for p in path.relative_to(car_dir).parts[:-1]]
+        year = next((f for f in folders if re.fullmatch(r"20\d\d", f)), None)
+        lead = re.match(r"(20\d\d)", key)
+        if not year and lead:
+            year = lead.group(1)
+        if year and year != str(int(season)):
+            continue
+        base = re.sub(r"^20\d\d", "", key)
+        base = re.sub(r"(car|right|left|side|view|livery)+$", "", base) or base
+        if base in own:
+            score = 0
+        elif base not in others and any(len(s) >= 5 and SequenceMatcher(None, base, s).ratio() >= 0.86 for s in own):
+            score = 1
+        else:
+            continue
+        candidate = (0 if year else 1, score, str(path))
+        best = candidate if best is None or candidate < best else best
+    return best[2] if best else ""
+
+
+def driver_headshot_uri(first_name, last_name, season, max_width=300):
+    return image_uri(PROJECT_ROOT / clean_driver_filename(first_name, last_name, season), max_width) or DEFAULT_HEADSHOT
+
+
+COUNTRY_CODES = {
+    "australia": "AUS", "austria": "AUT", "azerbaijan": "AZE", "bahrain": "BHR", "belgium": "BEL",
+    "brazil": "BRA", "canada": "CAN", "china": "CHN", "hungary": "HUN", "italy": "ITA", "japan": "JPN",
+    "mexico": "MEX", "monaco": "MON", "netherlands": "NED", "qatar": "QAT", "saudi arabia": "KSA",
+    "singapore": "SGP", "spain": "ESP", "uae": "UAE", "united arab emirates": "UAE", "uk": "GBR",
+    "united kingdom": "GBR", "usa": "USA", "united states": "USA", "malaysia": "MAS", "portugal": "POR",
+    "france": "FRA", "germany": "GER", "turkey": "TUR", "russia": "RUS", "vietnam": "VIE", "argentina": "ARG",
+    "south africa": "RSA", "korea": "KOR", "india": "IND",
+}
+
+
+def country_code(country):
+    return COUNTRY_CODES.get(str(country).strip().lower()) or str(country)[:3].upper()
+
+
+# ---------- offline-first season data ----------
+def _read_warehouse_json(name):
+    path = WAREHOUSE_DIR / name
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _write_warehouse_json(name, payload):
+    try:
+        WAREHOUSE_DIR.mkdir(parents=True, exist_ok=True)
+        (WAREHOUSE_DIR / name).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _jolpica_paginated(path, table_key, list_key, timeout=25):
+    """Download every page of a Jolpica table (results are paginated by row)."""
+    offset, merged = 0, {}
+    while True:
+        res = requests.get(f"https://api.jolpi.ca/ergast/f1/{path}", params={"limit": 100, "offset": offset}, timeout=timeout)
+        res.raise_for_status()
+        mr = res.json()["MRData"]
+        for race in mr.get(table_key, {}).get("Races", []):
+            key = int(race["round"])
+            if key not in merged:
+                merged[key] = {k: v for k, v in race.items() if k != list_key}
+                merged[key][list_key] = []
+            merged[key][list_key].extend(race.get(list_key, []))
+        offset += int(mr["limit"])
+        if int(mr["limit"]) <= 0 or offset >= int(mr["total"]):
+            break
+    return [merged[k] for k in sorted(merged)]
+
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def load_qualifying_results(season, refresh=False):
+    """Qualifying classification per round (offline snapshot first)."""
+    name = f"qualifying_results_{int(season)}.json"
+    cached = _read_warehouse_json(name)
+    if cached and cached.get("races") and not refresh:
+        return cached["races"]
+    try:
+        races = _jolpica_paginated(f"{int(season)}/qualifying.json", "RaceTable", "QualifyingResults")
+        _write_warehouse_json(name, {"complete": True, "season": int(season), "races": races})
+        return races
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return (cached or {}).get("races", [])
+
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def load_sprint_points(season, refresh=False):
+    """[{round, team, driver, points}] for sprint races (offline snapshot first)."""
+    name = f"sprint_results_{int(season)}.json"
+    cached = _read_warehouse_json(name)
+    if cached and "sprints" in cached and not refresh:
+        return cached["sprints"]
+    try:
+        races = _jolpica_paginated(f"{int(season)}/sprint.json", "RaceTable", "SprintResults")
+        rows = [{"round": int(r["round"]), "team": x["Constructor"]["name"], "driver": x["Driver"]["familyName"],
+                 "points": float(x.get("points") or 0)} for r in races for x in r["SprintResults"]]
+        _write_warehouse_json(name, {"season": int(season), "sprints": rows})
+        return rows
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return (cached or {}).get("sprints", [])
+
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def load_scheduled_race_count(season):
+    """Number of non-cancelled Grands Prix on the calendar (from the OpenF1 sessions snapshot)."""
+    sessions = _read_warehouse_json(f"tyre_stints/sessions_{int(season)}.json") or []
+    races = [s for s in sessions if s.get("session_name") == "Race" and not s.get("is_cancelled")]
+    return len(races) or None
+
+
+def _flag(series):
+    return series.astype(str).str.strip().str.lower().isin(["true", "1", "yes", "1.0"])
+
+
+def _num(series):
+    return pd.to_numeric(series, errors="coerce")
+
+
+@st.cache_data(show_spinner=False)
+def _read_parquet_cached(path_str, modified_ns):
+    return pd.read_parquet(path_str)
+
+
+def load_race_laps(season):
+    """All Grand Prix race laps for a season, normalised to clean dtypes.
+
+    Reads only the year=<season>/session_type=Race partition of the Parquet warehouse.
+    'clean' marks laps that pass the ETL quality rule (not deleted, accurate timing).
+    """
+    part = PARQUET_PATH / f"year={int(season)}" / "session_type=Race"
+    try:
+        if part.exists():
+            raw = _read_parquet_cached(str(part), max((p.stat().st_mtime_ns for p in part.rglob("*.parquet")), default=0)).copy()
+        elif PARQUET_PATH.exists():
+            raw = _read_parquet_cached(str(PARQUET_PATH), PARQUET_PATH.stat().st_mtime_ns).copy()
+            raw = raw[(_num(raw["year"]) == int(season)) & (raw["session_type"].astype(str).str.replace("%20", " ") == "Race")]
+        else:
+            return pd.DataFrame()
+    except Exception:
+        return pd.DataFrame()
+    if raw.empty:
+        return pd.DataFrame()
+
+    def col(name):
+        return raw[name] if name in raw.columns else pd.Series([None] * len(raw), index=raw.index)
+
+    compound = col("compound").astype(str).str.upper().str.strip()
+    laps = pd.DataFrame({
+        "event": col("event_name").astype(str).str.replace("%20", " ").str.strip(),
+        "driver": col("driver_code").astype(str).str.upper().str.strip(),
+        "team": col("team").astype(str),
+        "lap": _num(col("lap")),
+        "pos": _num(col("pos")),
+        "time": _num(col("time")),
+        "compound": compound.where(~compound.isin(["NONE", "NAN", "", "UNKNOWN", "TEST_UNKNOWN"])),
+        "stint": _num(col("stint")),
+        "life": _num(col("life")),
+        "fresh": _flag(col("fresh")),
+        "pit_in": _num(col("pin")).notna(),
+        "pit_out": _num(col("pout")).notna(),
+        "status": col("status").astype(str).str.replace(r"\.0$", "", regex=True).replace({"None": "", "nan": ""}),
+        "air": _num(col("wAT")),
+        "track": _num(col("wTT")),
+        "humidity": _num(col("wH")),
+        "wind": _num(col("wWS")),
+        "rain": _flag(col("wR")),
+        "deleted": _flag(col("del")),
+        "accurate": _flag(col("iacc")),
+    })
+    laps = laps.dropna(subset=["lap"])
+    laps["lap"] = laps["lap"].astype(int)
+    laps["clean"] = ~laps["deleted"] & laps["accurate"] & laps["time"].notna()
+    # FastF1 track-status digits recorded during the lap: 1 green, 2 yellow, 4 SC, 5 red flag, 6 VSC, 7 VSC ending
+    laps["sc"] = laps["status"].str.contains("4", regex=False)
+    laps["vsc"] = laps["status"].str.contains("6", regex=False) | laps["status"].str.contains("7", regex=False)
+    laps["red"] = laps["status"].str.contains("5", regex=False)
+    return laps.sort_values(["event", "driver", "lap"]).reset_index(drop=True)

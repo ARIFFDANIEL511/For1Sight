@@ -57,6 +57,7 @@ for1sight_warehouse/*
 !for1sight_warehouse/recent_results.csv
 !for1sight_warehouse/tyre_stints/
 !for1sight_warehouse/telemetry_gold/
+!for1sight_warehouse/f1_circuits.geojson
 
 # ---------- Models: keep only what the dashboard loads ----------
 models/quali_model_xgb.joblib
@@ -66,3 +67,6 @@ models/quali_model_xgb.joblib
 .ipynb_checkpoints/
 .DS_Store
 Thumbs.db
+
+# ---------- Local page backups (not needed online) ----------
+backups/
