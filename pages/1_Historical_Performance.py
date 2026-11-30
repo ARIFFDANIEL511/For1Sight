@@ -102,7 +102,7 @@ html, body, [class*="css"], .stMarkdown, .stTabs { font-family:'Titillium Web',s
 .rh-right{text-align:center;}
 .rh-right img.car{width:100%;max-height:150px;object-fit:contain;mix-blend-mode:lighten;}
 .rh-winner{display:flex;align-items:center;justify-content:center;gap:.6rem;color:#cfd8e6;font-size:.85rem;}
-.rh-winner img{height:28px;max-width:80px;object-fit:contain;}
+.rh-winner img{height:30px;max-width:92px;object-fit:contain;background:rgba(240,244,250,.92);padding:3px 8px;border-radius:8px;}
 .rh-winner b{color:#fff;}
 
 .podium{position:relative;border-radius:14px;overflow:hidden;background:linear-gradient(180deg,color-mix(in srgb,var(--tc) 22%,transparent),var(--panel2));
@@ -226,7 +226,8 @@ html, body, [class*="css"], .stMarkdown, .stTabs { font-family:'Titillium Web',s
 .moments ul{list-style:none;margin:0;padding:0;max-height:178px;overflow-y:auto;}
 .moments li{display:flex;gap:.5rem;font-size:.8rem;color:#cfd8e6;padding:.28rem 0;border-bottom:1px solid rgba(148,163,184,.08);}
 .moments li span{width:1.2rem;flex:0 0 auto;text-align:center;}
-.cls-scroll{max-height:470px;overflow-y:auto;}
+.cls-scroll{overflow-x:auto;}
+.card.cls-card{height:auto;}
 table.cls{width:100%;border-collapse:collapse;font-size:.82rem;color:#cfd8e6;}
 table.cls th{position:sticky;top:0;background:#141A24;text-align:left;font-size:.64rem;letter-spacing:.12em;text-transform:uppercase;
   color:#8EA0B5;padding:.45rem .5rem;font-weight:800;}
@@ -268,17 +269,25 @@ table.cls .ptsp{display:inline-block;min-width:1.8rem;text-align:center;padding:
 @media (max-width:900px){.wx-row{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media (max-width:900px){.race-head{grid-template-columns:1fr}.hero{flex-direction:column;align-items:flex-start}}
 .wx-col{display:flex;flex-direction:column;gap:.45rem;height:100%;}
-.wx-col .wx{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:.5rem .85rem;min-height:0;flex:1;}
+.wx-col .wx{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:.5rem .85rem;min-height:84px;flex:1;}
 .wx-col .wx>span{font-size:1.45rem;width:2rem;text-align:center;}
 .wx-col .wx>div{flex:1;min-width:0;}
 .wx-col .wx b{font-size:1.18rem;}
-.wx-col .wx em{margin-left:auto;text-align:right;font-size:.72rem;color:#8EA0B5;white-space:nowrap;}
+.wx-col .wx em{font-style:normal;font-size:.7rem;color:#8EA0B5;white-space:nowrap;display:block;}
+.wx-spark{margin-left:auto;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:.1rem;}
+.wx-spark svg{width:96px;height:30px;overflow:visible;}
+.cfacts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem;margin-top:.5rem;}
+.cfact{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.4rem .7rem;}
+.cfact small{display:block;font-size:.6rem;letter-spacing:.13em;text-transform:uppercase;color:#8EA0B5;font-weight:800;}
+.cfact b{color:#fff;font-size:1.02rem;}
+@media (max-width:900px){.cfacts{grid-template-columns:repeat(2,minmax(0,1fr));}}
+.mc-track.clean{background:linear-gradient(90deg,rgba(46,204,113,.55),rgba(46,204,113,.85));}
 .podium-row{display:flex;align-items:flex-end;gap:.9rem;}
 .pod-step{position:relative;flex:1 1 0;min-width:0;border-radius:14px 14px 10px 10px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;
   background:linear-gradient(180deg,color-mix(in srgb,var(--tc) 26%,transparent),var(--panel2) 78%);
   border:1px solid color-mix(in srgb,var(--tc) 45%,var(--line));border-bottom:4px solid var(--medal);}
 .pod-step.empty{visibility:hidden;min-height:150px;}
-.pod-logo{position:absolute;top:.65rem;left:.75rem;height:30px;max-width:92px;object-fit:contain;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6));}
+.pod-logo{position:absolute;top:.65rem;left:.75rem;height:32px;max-width:104px;object-fit:contain;background:rgba(240,244,250,.92);padding:4px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35);}
 .pod-step .pp{position:absolute;top:.5rem;right:.8rem;font-size:2.3rem;font-weight:900;font-style:italic;color:var(--medal);line-height:1;}
 .pod-body{display:flex;align-items:flex-end;gap:.6rem;padding:0 .9rem .8rem;}
 .pod-face{height:128px;width:auto;object-fit:contain;flex:0 0 auto;}
@@ -1131,7 +1140,8 @@ def key_moments(rr, rl, ranges):
 def key_moments_chart(season, rr, rl, ranges, events):
     """Lap timeline: who led (ribbon), neutralisations, pit waves, retirements, fastest lap."""
     last = int(rl["lap"].max())
-    lanes = ["Leader", "Pit waves", "Retirements", "Fastest lap"]
+    lane_kind = {"Pit waves": "pits", "Retirements": "out", "Fastest lap": "fastest"}
+    lanes = ["Leader"] + [lane for lane, kind in lane_kind.items() if any(e["kind"] == kind for e in events)]
     fig = go.Figure()
     leaders = leaders_by_lap(rl)
     team_of = dict(zip(rr["code"], rr["team"]))
@@ -1161,7 +1171,7 @@ def key_moments_chart(season, rr, rl, ranges, events):
                         color=colour, line=dict(width=2, color=SURFACE)),
             hovertext=[e["text"] for e in items], hoverinfo="text"))
     shade_neutralised(fig, ranges)
-    style_fig(fig, 230, legend=False)
+    style_fig(fig, 110 + 30 * len(lanes), legend=False)
     fig.update_layout(barmode="overlay", bargap=0.35, margin=dict(l=8, r=8, t=26, b=8))
     fig.update_yaxes(categoryorder="array", categoryarray=list(reversed(lanes)), showgrid=False, tickfont=dict(size=11))
     fig.update_xaxes(title=None, range=[-0.5, last + 0.8], dtick=5)
@@ -1174,8 +1184,17 @@ def moments_list(events):
     st.markdown(f'<div class="card moments"><div class="card-title">Lap by lap</div><ul>{items}</ul></div>', unsafe_allow_html=True)
 
 
+def gap_text(r, max_laps):
+    """Gap shown in tables: lapped cars read '+1 Lap' (the API's time for them is not a gap to the winner)."""
+    down = max_laps - int(r["laps"]) if r["classified"] else 0
+    if down > 0:
+        return f"+{down} Lap{'s' if down > 1 else ''}"
+    return r["time_text"] or r["status"]
+
+
 def classification_html(season, rr):
     rows = []
+    max_laps = int(rr["laps"].max()) if not rr.empty else 0
     for _, r in rr.iterrows():
         colour = team_colour_for(r["team"], season=season)
         pos = str(int(r["position"])) if r["classified"] else {"D": "DSQ", "W": "DNS"}.get(str(r["position_text"]), "DNF")
@@ -1188,7 +1207,7 @@ def classification_html(season, rr):
                     f'<img src="{esc(driver_headshot_uri(r["given"], r["family"], season, 80))}" alt=""><div><b>{esc(r["family"])}</b>'
                     f'<small>{esc(team_short_name(r["team"]))}</small></div></div></td>'
                     f'<td>{r["grid"] if r["grid"] else "PL"}</td><td>{mv}</td><td>{int(r["laps"])}</td>'
-                    f'<td>{esc(r["time_text"] or r["status"])}</td><td>{fl}</td><td>{pts}</td></tr>')
+                    f'<td>{esc(gap_text(r, max_laps))}</td><td>{fl}</td><td>{pts}</td></tr>')
     st.markdown('<div class="card cls-card"><div class="card-title">Classification</div><div class="cls-scroll"><table class="cls">'
                 '<thead><tr><th>Pos</th><th>Driver</th><th>Grid</th><th>+/−</th><th>Laps</th><th>Time / gap</th><th>Fastest lap</th><th>Pts</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div></div>', unsafe_allow_html=True)
@@ -1206,7 +1225,8 @@ def race_header(season, race, rr, rl, ranges):
     if not rl.empty:
         sc = sum(b - a + 1 for k, a, b in ranges if k == "SC")
         vsc = sum(b - a + 1 for k, a, b in ranges if k == "VSC")
-        chips.append(f'<span class="pill">🚨 SC {sc} laps · VSC {vsc} laps</span>')
+        chips.append(f'<span class="pill">🚨 SC {sc} laps · VSC {vsc} laps</span>' if sc or vsc
+                     else '<span class="pill">🟢 Green flag all race</span>')
     car_html = f'<img class="car" src="{esc(car)}" alt="">' if car else ""
     logo_html = f'<img src="{esc(logo)}" alt="">' if logo else ""
     st.markdown(f"""<div class="race-head" style="--tc:{colour}">
@@ -1250,7 +1270,7 @@ def tyre_strategy_chart(season, rr, rl):
             customdata=[[i[1], i[2], i[2] - i[1] + 1, "used" if i[3] else "new", i[4] if i[4] is not None else "—"] for i in items],
             hovertemplate="<b>%{y}</b> · " + ("No compound data" if unknown else comp.title()) + "<br>Laps %{customdata[0]}–%{customdata[1]} (%{customdata[2]} laps)"
                           "<br>Tyre %{customdata[3]} · age at start %{customdata[4]}<extra></extra>"))
-    style_fig(fig, max(360, 24 * len(order) + 90))
+    style_fig(fig, max(360, 24 * len(order) + 60), legend=False)
     fig.update_layout(barmode="overlay", bargap=0.25)
     fig.update_yaxes(categoryorder="array", categoryarray=order, autorange="reversed", showgrid=False)
     fig.update_xaxes(title="Lap", range=[0, int(rl["lap"].max()) + 1])
@@ -1364,10 +1384,18 @@ def circuit_map(season, race, rr):
             extra = f"<br>Track length {float(length) / 1000:.3f} km" if float(length) > 100 else f"<br>Track length {length} km"
     hover = (f"<b>{esc(race['circuit'])}</b><br>{esc(race['locality'])}, {esc(race['country'])}<br>{fmt_date(race['date'])}"
              + (f"<br>Winner: {esc(win['given'])} {esc(win['family'])}" if win is not None else "") + extra + "<extra></extra>")
-    fig.add_trace(trace_cls(lon=[lon], lat=[lat], mode="markers", marker=dict(size=14, color="#FFD166"),
-                            hovertemplate=hover, showlegend=False))
+    if outline:  # bacinger/f1-circuits lines start at the start/finish line
+        sf = outline[1][0][0]
+        fig.add_trace(trace_cls(lon=[sf[0]], lat=[sf[1]], mode="markers", marker=dict(size=19, color="#0B0E14"),
+                                hoverinfo="skip", showlegend=False))
+        fig.add_trace(trace_cls(lon=[sf[0]], lat=[sf[1]], mode="markers", marker=dict(size=13, color="#FFFFFF"),
+                                hovertemplate=hover.replace("<extra></extra>", "<br><i>Start / finish line</i><extra></extra>"),
+                                showlegend=False))
+    else:
+        fig.add_trace(trace_cls(lon=[lon], lat=[lat], mode="markers", marker=dict(size=14, color="#FFD166"),
+                                hovertemplate=hover, showlegend=False))
     if token:
-        tiles = (f"https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256/{{z}}/{{x}}/{{y}}@2x"
+        tiles = (f"https://api.mapbox.com/styles/v1/mapbox/satellite-v9/tiles/256/{{z}}/{{x}}/{{y}}@2x"
                  f"?access_token={token}")
         layers = [dict(below="traces", sourcetype="raster", sourceattribution="© Mapbox © OpenStreetMap © Maxar", source=[tiles])]
         style = "white-bg"
@@ -1381,19 +1409,51 @@ def circuit_map(season, race, rr):
     fig.update_layout(height=400, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor="rgba(0,0,0,0)", showlegend=False,
                       hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(family="Titillium Web, sans-serif", color="#EEF2F8")))
     st.plotly_chart(fig, width="stretch", key="hp_circuit_map", config={"displaylogo": False, "scrollZoom": True})
+    laps = int(rr["laps"].max()) if not rr.empty else 0
+    props = outline[4] if outline else {}
+    length_km = None
+    if props.get("length"):
+        length_km = float(props["length"]) / 1000 if float(props["length"]) > 100 else float(props["length"])
+    facts = [("Track length", f"{length_km:.3f} km" if length_km else "—"), ("Race laps", f"{laps}" if laps else "—"),
+             ("Race distance", f"≈ {laps * length_km:.1f} km" if laps and length_km else "—"),
+             ("First Grand Prix", f"{props['firstgp']}" if props.get("firstgp") else "—")]
+    st.markdown('<div class="cfacts">' + "".join(f'<div class="cfact"><small>{k}</small><b>{v}</b></div>' for k, v in facts)
+                + '</div>', unsafe_allow_html=True)
     source = "Mapbox satellite" if token else "dark street map (add a MAPBOX_TOKEN for satellite imagery)"
-    outline_note = "circuit outline: bacinger/f1-circuits (MIT)" if outline else "outline not available for this venue"
+    outline_note = ("white dot = start / finish · outline: bacinger/f1-circuits (MIT)" if outline
+                    else "outline not available for this venue")
     st.markdown(f'<div class="note">{source} · {outline_note} · scroll to zoom, drag to pan</div>', unsafe_allow_html=True)
 
 
+def sparkline(values, colour, fill=False):
+    """Tiny inline SVG trend line (lap 1 → last lap)."""
+    v = pd.Series(values).astype(float).interpolate().bfill().ffill().dropna()
+    v = v.rolling(5, center=True, min_periods=1).mean()  # smooth sensor noise
+    if len(v) < 2:
+        return ""
+    if len(v) > 60:
+        v = v.groupby(np.arange(len(v)) * 60 // len(v)).mean()
+    lo, hi = float(v.min()), float(v.max())
+    span = (hi - lo) or 1.0
+    w, h = 96.0, 30.0
+    pts = [(i / (len(v) - 1) * w, h - 3 - (val - lo) / span * (h - 6)) for i, val in enumerate(v)]
+    if hi - lo < 1e-9:
+        pts = [(x, h / 2) for x, _ in pts]
+    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    area = f'<polygon points="0,{h} {path} {w},{h}" fill="{colour}" opacity=".18"/>' if fill else ""
+    return (f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none">{area}'
+            f'<polyline points="{path}" fill="none" stroke="{colour}" stroke-width="1.8" stroke-linejoin="round" '
+            f'stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>')
+
+
 def weather_tiles_column(rl):
-    """The five condition tiles stacked vertically (shown beside the circuit map)."""
+    """The five condition tiles stacked beside the circuit map, each with a lap-by-lap trend line."""
     if rl.empty:
         st.markdown('<div class="card"><div class="card-title">Conditions</div><p class="note">No lap data stored for this race, '
                     'so weather readings are unavailable.</p></div>', unsafe_allow_html=True)
         return
     per_lap = rl.groupby("lap").agg(air=("air", "median"), track=("track", "median"), rain=("rain", "mean"),
-                                    humidity=("humidity", "median"), wind=("wind", "median"))
+                                    humidity=("humidity", "median"), wind=("wind", "median")).sort_index()
 
     def rng(s, unit):
         s = s.dropna()
@@ -1402,13 +1462,18 @@ def weather_tiles_column(rl):
         return f"{s.median():.0f}{unit}", (f"range {s.min():.0f}–{s.max():.0f}{unit}" if s.max() - s.min() >= 1 else "steady")
 
     wet = int((per_lap["rain"] >= 0.5).sum())
-    tiles = [("🌡", "Air temperature", *rng(per_lap["air"], "°C")), ("🛣", "Track temperature", *rng(per_lap["track"], "°C")),
-             ("💧", "Humidity", *rng(per_lap["humidity"], "%")),
-             ("🍃", "Wind", f"{per_lap['wind'].median():.1f} m/s" if per_lap["wind"].notna().any() else "—", "median"),
-             ("🌧" if wet else "☀", "Rain", f"{wet} laps" if wet else "None", "wet laps" if wet else "dry race")]
-    st.markdown('<div class="wx-col">' + "".join(
-        f'<div class="wx"><span>{i}</span><div><small>{l}</small><b>{v}</b></div><em>{sub}</em></div>' for i, l, v, sub in tiles)
-        + '</div>', unsafe_allow_html=True)
+    tiles = [("🌡", "Air temperature", *rng(per_lap["air"], "°C"), "air", "#FFB86B", False),
+             ("🛣", "Track temperature", *rng(per_lap["track"], "°C"), "track", "#FF7A59", False),
+             ("💧", "Humidity", *rng(per_lap["humidity"], "%"), "humidity", "#55B8F2", False),
+             ("🍃", "Wind", f"{per_lap['wind'].median():.1f} m/s" if per_lap["wind"].notna().any() else "—", "median", "wind", "#8FE3B0", False),
+             ("🌧" if wet else "☀", "Rain", f"{wet} laps" if wet else "None", "wet laps" if wet else "dry race", "rain", "#55B8F2", True)]
+    last = int(per_lap.index.max())
+    html_tiles = []
+    for icon, label, value, sub, col, colour, fill in tiles:
+        spark = sparkline(per_lap[col], colour, fill) if per_lap[col].notna().sum() >= 2 and (col != "rain" or wet) else ""
+        html_tiles.append(f'<div class="wx" title="{label}: lap 1 → lap {last}"><span>{icon}</span><div><small>{label}</small><b>{value}</b></div>'
+                          f'<div class="wx-spark">{spark}<em>{sub}</em></div></div>')
+    st.markdown('<div class="wx-col">' + "".join(html_tiles) + '</div>', unsafe_allow_html=True)
 
 
 ICONS = {
@@ -1418,6 +1483,10 @@ ICONS = {
                 '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
     "cross": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">'
              '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
+    "check": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+             '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>',
+    "flag": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>',
     "warning": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
                '<path d="M12 3l9.5 16.5h-19z"/><path d="M12 10v4M12 17.5h.01"/></svg>',
 }
@@ -1436,7 +1505,7 @@ def podium_cards(season, rr):
             continue
         r = row.iloc[0]
         colour = team_colour_for(r["team"], season=season)
-        gap = r["time_text"] if pos == 1 else (r["time_text"] or r["status"])
+        gap = r["time_text"] if pos == 1 else gap_text(r, int(rr["laps"].max()))
         moved = int(r["grid"] - r["position"]) if r["grid"] else None
         start = (f"Started P{r['grid']}" + (f" ({moved:+d})" if moved else "")) if r["grid"] else "Started from pit lane"
         logo = image_uri(team_logo_file(r["team"]), 160)
@@ -1487,7 +1556,8 @@ def metric_cards(season, rr, rl, ranges):
         cards.append(("cross", LOSS_RED, "Retirements", f"{len(dnf)} car{'s' if len(dnf) != 1 else ''}",
                       f'<div class="mc-chips">{chips}</div><div class="mc-sub">did not reach the chequered flag · hover a driver for the reason</div>'))
     else:
-        cards.append(("cross", LOSS_RED, "Retirements", "None", '<div class="mc-sub">Every car that started was classified</div>'))
+        cards.append(("check", GAIN_GREEN, "Retirements", "None",
+                      f'<div class="mc-sub">All {len(rr)} starters reached the chequered flag</div>'))
     # safety cars
     sc = sum(1 for k, *_ in ranges if k == "SC")
     vsc = sum(1 for k, *_ in ranges if k == "VSC")
@@ -1504,7 +1574,12 @@ def metric_cards(season, rr, rl, ranges):
                 f'<span class="mc-key"><i style="background:#FFD166"></i>SC <i style="background:#55B8F2"></i>VSC</span></div>')
     else:
         value, body = "—", '<div class="mc-sub">No lap data for this race</div>'
-    cards.append(("warning", "#FFD166", "Safety cars", value, body))
+    if not rl.empty and not ranges:
+        cards.append(("flag", GAIN_GREEN, "Safety cars", "Green flag",
+                      f'<div class="mc-track clean"></div><div class="mc-track-scale"><span>Lap 1</span><span>Lap {last}</span></div>'
+                      '<div class="mc-sub">No safety car, VSC or red flag: racing was never neutralised</div>'))
+    else:
+        cards.append(("warning", "#FFD166", "Safety cars", value, body))
 
     html_cards = "".join(
         f'<div class="mcard" style="--ac:{colour}"><div class="mc-head"><span class="mc-icon">{ICONS[icon]}</span>'
@@ -1513,7 +1588,7 @@ def metric_cards(season, rr, rl, ranges):
     st.markdown(f'<div class="mcards">{html_cards}</div>', unsafe_allow_html=True)
 
 
-def race_story_chart(season, rr, rl, ranges):
+def race_story_chart(season, rr, rl, ranges, focus=None):
     """Every driver in team colour; a red ✕ marks where a retired car's race ended. Legend click hides / isolates drivers."""
     fig = go.Figure()
     last_lap = int(rl["lap"].max())
@@ -1526,26 +1601,26 @@ def race_story_chart(season, rr, rl, ranges):
         colour = team_colour_for(r["team"], season=season)
         dash = "dot" if teams_seen.get(r["team"]) else "solid"
         teams_seen[r["team"]] = True
+        on = focus is None or team_short_name(r["team"]) == focus
         x = [0] + d["lap"].tolist()
         y = [r["grid"] if r["grid"] else n_cars] + d["pos"].tolist()
         fig.add_trace(go.Scatter(
-            x=x, y=y, mode="lines", name=r["code"], legendgroup=r["code"], line=dict(color=colour, width=2.2, dash=dash),
+            x=x, y=y, mode="lines", name=r["code"], opacity=1 if on else 0.13,
+            line=dict(color=colour, width=(3.2 if focus else 2.2) if on else 1.4, dash=dash),
             customdata=[["Grid", ""]] + [[c or "—", fmt_laptime(t)] for c, t in zip(d["compound"], d["time"])],
             hovertemplate=f"<b>{esc(r['code'])}</b> · lap %{{x}}<br>P%{{y}} · %{{customdata[0]}} · %{{customdata[1]}}<extra></extra>"))
         if r["classified"]:
             fig.add_annotation(x=x[-1], y=y[-1], text=r["code"], xanchor="left", xshift=6, showarrow=False,
-                               font=dict(size=10, color="#EEF2F8"))
+                               font=dict(size=10, color="#EEF2F8" if on else "#4A5566"))
         else:
             fig.add_trace(go.Scatter(
-                x=[x[-1]], y=[y[-1]], mode="markers+text", legendgroup=r["code"], showlegend=False,
+                x=[x[-1]], y=[y[-1]], mode="markers+text", showlegend=False, opacity=1 if on else 0.2,
                 marker=dict(symbol="x", size=13, color=LOSS_RED, line=dict(width=2, color="#FFFFFF")),
                 text=[r["code"]], textposition="middle right", textfont=dict(size=10, color="#FFB3B9"),
                 hovertemplate=f"<b>{esc(r['code'])}</b> retired<br>Last lap completed: {int(x[-1])} · P{int(y[-1])}<br>{esc(r['status'])}<extra></extra>"))
     shade_neutralised(fig, ranges)
-    style_fig(fig, 560)
-    fig.update_layout(legend=dict(orientation="v", x=1.01, y=1, xanchor="left", yanchor="top", font=dict(size=10),
-                                  title=dict(text="Click to hide<br>double-click to isolate", font=dict(size=9, color="#8EA0B5"))),
-                      margin=dict(l=8, r=8, t=30, b=8))
+    style_fig(fig, 560, legend=False)
+    fig.update_layout(margin=dict(l=8, r=8, t=30, b=8))
     fig.update_yaxes(autorange=False, range=[n_cars + 0.5, 0.5], dtick=1, title="Position")
     fig.update_xaxes(title="Lap (0 = starting grid)", range=[-0.5, last_lap + 3])
     show(fig, key="hp_story")
@@ -1564,7 +1639,9 @@ def tyre_usage_donut(rl):
     fig = go.Figure(go.Pie(
         labels=[c.title() for c in order], values=[int(counts[c]) for c in order], hole=0.62, sort=False, direction="clockwise",
         marker=dict(colors=[COMPOUND_COLOURS.get(c, "#3A4354") for c in order], line=dict(color=SURFACE, width=2)),
-        textinfo="percent", textfont=dict(size=12, color="#0B0E14"), insidetextorientation="horizontal",
+        textinfo="percent", textposition=["inside" if counts[c] / counts.sum() >= 0.06 else "outside" for c in order],
+        insidetextfont=dict(size=12, color="#0B0E14"), outsidetextfont=dict(size=11, color="#EEF2F8"),
+        insidetextorientation="horizontal",
         hovertemplate="%{label}: %{value} laps (%{percent})<extra></extra>"))
     fig.add_annotation(text=f"<b>{len(d):,}</b><br>laps", x=0.5, y=0.5, showarrow=False, font=dict(size=15, color="#EEF2F8"))
     style_fig(fig, 250)
@@ -1595,9 +1672,17 @@ def team_compound_bars(season, rr, rl):
             text=[f"{v:.0%}" if v >= 0.12 else "" for v in vals], textposition="inside", insidetextanchor="middle", textangle=0,
             textfont=dict(size=10, color="#0B0E14"), showlegend=False,
             hovertemplate="%{y} · " + comp.title() + ": %{x:.0%} of laps<extra></extra>"))
+    for i, t in enumerate(order):  # team logo on a light chip at the end of each bar
+        logo = image_uri(team_logo_file(t), 120)
+        if not logo:
+            continue
+        fig.add_shape(type="rect", xref="paper", yref="y", x0=1.015, x1=1.135, y0=i - 0.36, y1=i + 0.36,
+                      fillcolor="rgba(240,244,250,.92)", line=dict(width=0), layer="below")
+        fig.add_layout_image(dict(source=logo, xref="paper", yref="y", x=1.075, y=i, sizex=0.105, sizey=0.62,
+                                  xanchor="center", yanchor="middle", sizing="contain", layer="above"))
     style_fig(fig, max(250, 27 * len(order) + 50), legend=False)
-    fig.update_layout(barmode="stack", bargap=0.3, margin=dict(l=8, r=8, t=8, b=8))
-    fig.update_xaxes(tickformat=".0%", range=[0, 1], title=None)
+    fig.update_layout(barmode="stack", bargap=0.3, margin=dict(l=8, r=62, t=8, b=8))
+    fig.update_xaxes(tickformat=".0%", range=[0, 1.0001], tickmode="array", tickvals=[0, 0.25, 0.5, 0.75, 1], title=None)
     fig.update_yaxes(categoryorder="array", categoryarray=labels, autorange="reversed", showgrid=False)
     show(fig, key="hp_team_tyres")
 
@@ -1653,7 +1738,11 @@ def render_race_explorer(season, data, laps):
                 "are hidden. Results-based sections are still shown below.")
     else:
         section("Race story", "position of every car, lap by lap · ✕ = where a car retired · shaded = safety car / VSC")
-        race_story_chart(season, rr, rl, ranges)
+        teams = ["All teams"] + list(dict.fromkeys(team_short_name(t) for t in rr["team"]))
+        if st.session_state.get("hp_story_focus") not in teams:
+            st.session_state.hp_story_focus = "All teams"
+        focus = st.segmented_control("Focus on a team", teams, key="hp_story_focus", label_visibility="collapsed")
+        race_story_chart(season, rr, rl, ranges, None if focus in (None, "All teams") else focus)
 
         section("Tyre strategy", "stints by compound in finishing order · right: share of laps on each compound")
         t_left, t_right = st.columns([1.6, 1], gap="medium")
