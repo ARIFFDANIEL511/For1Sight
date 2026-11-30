@@ -32,6 +32,10 @@ div[data-testid="stMetricLabel"] { font-size: 0.8rem !important; }
 PROJECT_ROOT = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "pages" else Path(__file__).resolve().parent
 WAREHOUSE_DIR = PROJECT_ROOT / "for1sight_warehouse"
 PARQUET_PATH = WAREHOUSE_DIR / "hf_laptimes.parquet"
+import sys
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+import for1sight_shared as fs  # noqa: E402  (shared loaders: laps, qualifying, sprints, headshots, logos)
 # A default dark gray SVG silhouette placeholder for missing headshots
 DEFAULT_HEADSHOT = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMjUwIiBmaWxsPSIjMzMzIj48Y2lyY2xlIGN4PSIxMDAiIGN5PSI3MCIgcj0iNTAiLz48cGF0aCBkPSJNMjAgMjUwaDE2MHYtNTBjMC00NC0zNi04MC04MC04MHMtODAgMzYtODAgODB2NTB6Ii8+PC9zdmc+"
 
@@ -1895,132 +1899,889 @@ def compute_team_pace_gap(season, code_to_team):
     return pd.DataFrame(rows).sort_values("order") if rows else pd.DataFrame()
 
 
-def team_insight(team_name, stats, rank_info):
-    team = stats["teams"].get(team_name)
-    info = rank_info.get(team_name)
-    if not team or not info or not team["entries"]:
-        return ""
+# =====================================================================
+# TEAM PAGE (redesign): one long page in the Historical Performance style
+# =====================================================================
+TP_LATEST_SEASON = 2026
+TP_GREEN, TP_RED, TP_GREY = "#2ECC71", "#F05A67", "#3A4354"
+TP_SURFACE = "#0F131B"
+TP_COMPOUNDS = {"SOFT": "#DA291C", "MEDIUM": "#FFD12E", "HARD": "#EDEDE8", "INTERMEDIATE": "#43B02A", "WET": "#0067AD"}
+
+TP_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900&display=swap');
+.tp{--panel:rgba(18,22,31,.86);--panel2:rgba(26,32,45,.92);--line:rgba(148,163,184,.18);--muted:#9AA8BA;--display:'Exo 2','Titillium Web',sans-serif;
+  font-family:'Titillium Web',sans-serif;}
+.tp-sec{display:flex;align-items:center;gap:.7rem;margin:1.7rem 0 .6rem;font-family:'Titillium Web',sans-serif;}
+.tp-sec::before{content:"";width:4px;height:26px;background:#E10600;border-radius:2px;}
+.tp-sec .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:0 0 auto;
+  background:linear-gradient(135deg,rgba(225,6,0,.95),rgba(150,4,0,.95));box-shadow:0 3px 10px rgba(225,6,0,.3);}
+.tp-sec .ic svg{width:18px;height:18px;}
+.tp-sec h3{margin:0;padding:0;font-family:'Exo 2',sans-serif;font-size:1.3rem;font-weight:800;font-style:italic;color:#fff;text-transform:uppercase;letter-spacing:.05em;}
+.tp-sec small{color:#9AA8BA;font-size:.85rem;align-self:flex-end;padding-bottom:.2rem;}
+.tp-card-title{font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:#9AA8BA;font-weight:800;margin:.1rem 0 .4rem;}
+.tp-note{color:#8EA0B5;font-size:.78rem;margin-top:-.3rem;}
+.tp-head{display:grid;grid-template-columns:1.15fr 1fr;gap:1.2rem;align-items:center;padding:1.2rem 1.5rem;border:1px solid rgba(148,163,184,.18);
+  border-left:5px solid var(--tc);border-radius:18px;margin:.4rem 0 .2rem;
+  background:linear-gradient(110deg,color-mix(in srgb,var(--tc) 30%,transparent),rgba(18,22,31,.92) 58%);}
+.tp-kicker{font-size:.74rem;font-weight:800;letter-spacing:.18em;color:var(--tc);text-transform:uppercase;filter:brightness(1.35);}
+.tp-name{display:flex;align-items:center;gap:.8rem;margin:.2rem 0 .3rem;}
+.tp-name img{height:46px;max-width:120px;object-fit:contain;filter:drop-shadow(0 0 6px rgba(255,255,255,.25));}
+.tp-name h1{margin:0;padding:0;font-family:'Exo 2',sans-serif;font-size:2.4rem;font-weight:900;font-style:italic;color:#fff;text-transform:uppercase;line-height:1;}
+.tp-story{color:#C3CDDB;font-size:.95rem;line-height:1.45;max-width:640px;}
+.tp-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.8rem;}
+.tp-chip{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .72rem;border-radius:999px;font-size:.76rem;font-weight:700;
+  letter-spacing:.04em;border:1px solid rgba(148,163,184,.2);color:#DDE4EE;background:rgba(255,255,255,.05);}
+.tp-chip.gold{border-color:rgba(245,197,66,.55);color:#F5C542;background:rgba(245,197,66,.1);}
+.tp-chip.up{color:#2ECC71;}.tp-chip.down{color:#F05A67;}
+.tp-car{text-align:center;}
+.tp-car img{width:100%;max-height:190px;object-fit:contain;mix-blend-mode:lighten;}
+.tp-car small{display:inline-block;margin-top:.2rem;font-size:.68rem;color:#8EA0B5;background:rgba(255,255,255,.05);border-radius:6px;padding:.1rem .5rem;}
+.tp-mcards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:.7rem;margin:.9rem 0 .2rem;}
+.tp-mcard{background:rgba(26,32,45,.92);border:1px solid rgba(148,163,184,.18);border-top:3px solid var(--ac);border-radius:14px;padding:.8rem .9rem;
+  display:flex;flex-direction:column;gap:.35rem;}
+.tp-mhead{display:flex;align-items:center;gap:.5rem;}
+.tp-micon{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:var(--ac);background:color-mix(in srgb,var(--ac) 18%,transparent);flex:0 0 auto;}
+.tp-micon svg{width:18px;height:18px;}
+.tp-mlabel{font-size:.64rem;letter-spacing:.13em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.tp-mvalue{font-family:'Exo 2',sans-serif;font-size:1.65rem;font-weight:900;color:#fff;line-height:1.05;}
+.tp-msub{font-size:.74rem;color:#9AA8BA;line-height:1.35;}
+.tp-msub b{color:#E6ECF5;}
+.tp-drivers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;}
+.tp-drv{position:relative;display:flex;gap:1rem;align-items:flex-end;padding:.9rem 1.1rem 0;border-radius:16px;overflow:hidden;min-height:170px;
+  border:1px solid color-mix(in srgb,var(--dc) 45%,rgba(148,163,184,.18));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--dc) 28%,transparent),rgba(26,32,45,.95) 70%);}
+.tp-drv .num{position:absolute;right:1rem;top:.3rem;font-family:'Exo 2',sans-serif;font-size:3.6rem;font-weight:900;font-style:italic;color:rgba(255,255,255,.08);}
+.tp-drv img{height:160px;width:auto;object-fit:contain;flex:0 0 auto;}
+.tp-drv .info{flex:1;min-width:0;padding-bottom:.9rem;}
+.tp-drv .first{color:#cfd8e6;font-size:.88rem;}
+.tp-drv .last{font-family:'Exo 2',sans-serif;font-size:1.55rem;font-weight:900;color:#fff;text-transform:uppercase;line-height:1.05;}
+.tp-drv .pts{color:var(--dc);font-weight:800;font-size:.9rem;margin:.15rem 0 .55rem;filter:brightness(1.35);}
+.tp-dstats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;}
+.tp-dstats div{background:rgba(0,0,0,.25);border-radius:8px;padding:.3rem .45rem;}
+.tp-dstats small{display:block;font-size:.58rem;letter-spacing:.12em;text-transform:uppercase;color:#8EA0B5;font-weight:800;}
+.tp-dstats b{font-family:'Exo 2',sans-serif;color:#fff;font-size:1rem;}
+.tp-split{margin-top:.75rem;background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:14px;padding:.75rem 1rem;}
+.tp-split-bar{display:flex;height:16px;border-radius:8px;overflow:hidden;gap:2px;}
+.tp-split-bar i{display:block;height:100%;}
+.tp-split-keys{display:flex;flex-wrap:wrap;gap:.9rem;margin-top:.45rem;font-size:.8rem;color:#cfd8e6;}
+.tp-split-keys span{display:inline-flex;align-items:center;gap:.35rem;}
+.tp-split-keys i{width:10px;height:10px;border-radius:3px;display:inline-block;}
+.tp-split-keys b{color:#fff;}
+.tp-ghosts{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.55rem;font-size:.76rem;color:#9AA8BA;align-items:center;}
+.tp-ghosts span{background:rgba(255,255,255,.05);border-radius:6px;padding:.12rem .5rem;color:#DDE4EE;}
+.tp-grid{overflow-x:auto;background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:14px;padding:.7rem .8rem;}
+.tp-grid table{border-collapse:separate;border-spacing:3px;width:100%;font-size:.74rem;}
+.tp-grid th{color:#8EA0B5;font-weight:800;font-size:.62rem;letter-spacing:.06em;text-align:center;padding:.1rem 0;}
+.tp-grid td{text-align:center;height:30px;min-width:30px;border-radius:6px;font-weight:800;color:#fff;background:rgba(255,255,255,.035);}
+.tp-grid td.lbl{text-align:left;background:none;white-space:nowrap;padding-right:.4rem;min-width:70px;}
+.tp-grid td.lbl b{display:inline-block;border-left:3px solid var(--dc);padding-left:.4rem;}
+.tp-grid td.win{background:#F5C542;color:#1A1300;}
+.tp-grid td.pod{background:#BFC8D4;color:#11151D;}
+.tp-grid td.p3{background:#D08A52;color:#1A0F05;}
+.tp-grid td.pts{background:rgba(46,204,113,.42);}
+.tp-grid td.nopts{background:rgba(148,163,184,.16);color:#C9D3E1;}
+.tp-grid td.dnf{background:rgba(240,90,103,.32);color:#FFB3B9;}
+.tp-grid td.abs{background:none;color:#4A5566;}
+.tp-legend{display:flex;flex-wrap:wrap;gap:.8rem;margin-top:.5rem;font-size:.72rem;color:#9AA8BA;}
+.tp-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:.3rem;vertical-align:-2px;}
+.tp-duel{background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:14px;padding:.8rem 1rem;}
+.tp-duel-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin-bottom:.5rem;}
+.tp-duel-head div{display:flex;align-items:center;gap:.5rem;font-family:'Exo 2',sans-serif;font-weight:900;font-size:1.05rem;color:#fff;}
+.tp-duel-head div:last-child{justify-content:flex-end;}
+.tp-duel-head img{width:38px;height:38px;border-radius:50%;object-fit:cover;object-position:top center;background:rgba(255,255,255,.06);}
+.tp-duel-head span{color:#8EA0B5;font-size:.7rem;letter-spacing:.14em;font-weight:800;}
+.tp-drow{display:grid;grid-template-columns:3rem 1fr 7.5rem 1fr 3rem;align-items:center;gap:.4rem;margin:.32rem 0;}
+.tp-drow .v{font-family:'Exo 2',sans-serif;font-weight:900;color:#fff;font-size:.95rem;}
+.tp-drow .v.r{text-align:right;}
+.tp-drow .lab{text-align:center;font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.tp-drow .bar{height:12px;background:rgba(255,255,255,.05);border-radius:6px;overflow:hidden;display:flex;}
+.tp-drow .bar.l{justify-content:flex-end;}
+.tp-drow .bar i{display:block;height:100%;border-radius:6px;}
+.tp-drow .win{text-shadow:0 0 10px rgba(255,255,255,.35);}
+.tp-list{background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:14px;padding:.75rem .9rem;}
+.tp-list ol{margin:0;padding:0;list-style:none;}
+.tp-list li{display:flex;align-items:center;gap:.55rem;padding:.38rem 0;border-bottom:1px solid rgba(148,163,184,.08);font-size:.84rem;color:#DDE4EE;}
+.tp-list li:last-child{border-bottom:none;}
+.tp-list li .cc{font-size:.66rem;font-weight:800;background:rgba(255,255,255,.07);border-radius:5px;padding:.08rem .35rem;color:#cfd8e6;width:2.6rem;text-align:center;}
+.tp-list li b{margin-left:auto;font-family:'Exo 2',sans-serif;color:#fff;}
+.tp-list li em{font-style:normal;color:#8EA0B5;font-size:.74rem;}
+.tp-list h4{margin:.2rem 0 .3rem;font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.tp-chips2{display:flex;flex-wrap:wrap;gap:.35rem;}
+.tp-chips2 span{font-size:.74rem;color:#fff;background:rgba(240,90,103,.12);border:1px solid rgba(240,90,103,.35);border-radius:7px;padding:.15rem .5rem;}
+.tp-chips2 span em{font-style:normal;color:#FFB3B9;margin-left:.3rem;}
+.tp-stat-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem;margin-bottom:.5rem;}
+.tp-stat-row div{background:rgba(26,32,45,.92);border:1px solid rgba(148,163,184,.18);border-radius:10px;padding:.45rem .7rem;}
+.tp-stat-row small{display:block;font-size:.6rem;letter-spacing:.13em;text-transform:uppercase;color:#8EA0B5;font-weight:800;}
+.tp-stat-row b{font-family:'Exo 2',sans-serif;color:#fff;font-size:1.15rem;}
+.tp-stat-row em{font-style:normal;color:#8EA0B5;font-size:.72rem;margin-left:.3rem;}
+@media (max-width:1100px){.tp-mcards{grid-template-columns:repeat(3,minmax(0,1fr));}.tp-head{grid-template-columns:1fr;}}
+@media (max-width:700px){.tp-mcards,.tp-drivers{grid-template-columns:1fr 1fr;}.tp-drivers{grid-template-columns:1fr;}}
+</style>
+"""
+
+_TP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</svg>'
+TP_ICONS = {
+    "team": '<circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9" r="2.6"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M14.5 14.6c3.3-.6 6.5 1.6 6.5 5.4"/>',
+    "trend": '<path d="M3 17l5-5 4 3 8-8"/><path d="M3 21h18"/>',
+    "flag": '<path d="M5 21V4"/><path d="M5 4h13v9H5"/><path d="M9.3 4v9M13.6 4v9M5 8.5h13"/>',
+    "duel": '<path d="M4 4l9 9M20 4l-9 9M8 16l-3 3M16 16l3 3M6.5 14.5l3 3M17.5 14.5l-3 3"/>',
+    "stopwatch": '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6M12 2v3"/>',
+    "tyre": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3v5.8M12 15.2V21M3 12h5.8M15.2 12H21"/>',
+    "globe": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9S14.6 18.4 12 21M12 3C9.4 5.6 8.2 8.6 8.2 12s1.2 6.4 3.8 9"/>',
+    "wrench": '<path d="M14.5 5.5a4 4 0 0 0 5 5L12 18l-3 3-3-3 3-3 7.5-7.5"/><path d="M14.5 5.5L17 3l4 4-2.5 2.5"/>',
+    "points": '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    "trophy": '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/>',
+    "podium": '<path d="M3 20V13h6v7M9 20V8h6v12M15 20v-9h6v9M2 20h20"/>',
+    "pole": '<path d="M5 21V4"/><path d="M5 4h13l-2.5 4L18 12H5"/>',
+    "onetwo": '<path d="M7 20V5l-2.5 2"/><path d="M13 9a3 3 0 1 1 5.5 1.7L13 20h6"/>',
+    "check": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/>',
+}
+
+
+def tp_face(drv, season, width=300):
+    """Local headshot, else the roster's online headshot, else the silhouette."""
+    uri = fs.driver_headshot_uri(drv.get("first_name", ""), drv.get("last_name", ""), season, width)
+    if uri == getattr(fs, "DEFAULT_HEADSHOT", None) and drv.get("headshot_url"):
+        return drv["headshot_url"]
+    return uri
+
+
+def tp_section(title, subtitle="", icon="flag"):
+    st.markdown(f'<div class="tp-sec"><span class="ic">{_TP_SVG.format(TP_ICONS[icon])}</span><h3>{html.escape(title)}</h3>'
+                f'<small>{html.escape(subtitle)}</small></div>', unsafe_allow_html=True)
+
+
+def _tp_int(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _tp_float(value, default=0.0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _tp_laptime(text):
+    """'1:23.456' -> 83.456 seconds (None when missing)."""
+    text = str(text or "").strip()
+    if not text:
+        return None
+    try:
+        if ":" in text:
+            m, s = text.split(":", 1)
+            return int(m) * 60 + float(s)
+        return float(text)
+    except ValueError:
+        return None
+
+
+TP_RACE_CODES = {"miami": "MIA", "las vegas": "LVG", "emilia": "EMI", "united states": "USA", "mexico": "MEX",
+                 "são paulo": "BRA", "sao paulo": "BRA", "70th anniversary": "70A", "styrian": "STY", "eifel": "EIF",
+                 "tuscan": "TUS", "sakhir": "SKH", "portuguese": "POR", "barcelona": "BAR", "madrid": "MAD", "spanish": "ESP"}
+
+
+def tp_race_code(race_name, country):
+    """Unique 3-letter label per Grand Prix (country codes repeat: Miami / Austin / Las Vegas are all USA)."""
+    name = str(race_name or "").lower()
+    for key, code in TP_RACE_CODES.items():
+        if key in name:
+            return code
+    return fs.country_code(country)
+
+
+TP_PAIR_H = 400  # every side-by-side pair: same title row + same 400px body, so both cards end on one line
+
+TP_CSS_V2 = """
+<style>
+[class*="st-key-tpcard_"]{background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:16px;padding:14px 16px 8px;gap:.55rem;}
+.tp-ct{display:flex;align-items:baseline;gap:.6rem;white-space:nowrap;overflow:hidden;height:22px;}
+.tp-ct b{font-size:.74rem;letter-spacing:.15em;text-transform:uppercase;color:#C9D3E1;font-weight:800;}
+.tp-ct span{font-size:.78rem;color:#7F8EA3;overflow:hidden;text-overflow:ellipsis;}
+.tp-board{height:400px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;padding:.2rem .2rem .3rem;}
+.tp-board .tp-duel-head{margin:0;}
+.tp-verdict{text-align:center;font-size:.82rem;color:#C9D3E1;background:rgba(255,255,255,.04);border-radius:8px;padding:.35rem .6rem;}
+.tp-verdict b{color:#fff;}
+.tp-drow{margin:0;}
+.tp-drow .lab{font-size:.68rem;}
+.tp-drow .v{font-size:1.02rem;}
+.tp-drow .bar{height:14px;}
+.tp-drow .tie{color:#8EA0B5;}
+.tp-wlist{height:400px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;padding:.1rem 0 .2rem;}
+.tp-wlist h4{margin:0 0 .15rem;font-size:.66rem;letter-spacing:.16em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.tp-wrow{display:grid;grid-template-columns:2.7rem 1fr auto;align-items:center;gap:.6rem;padding:.32rem 0;border-bottom:1px solid rgba(148,163,184,.08);}
+.tp-wrow .cc{font-size:.66rem;font-weight:800;background:rgba(255,255,255,.07);border-radius:5px;padding:.1rem .3rem;color:#cfd8e6;text-align:center;}
+.tp-wrow .nm{font-size:.86rem;color:#E6ECF5;line-height:1.2;}
+.tp-wrow .nm em{display:block;font-style:normal;color:#8EA0B5;font-size:.72rem;}
+.tp-wrow .nm i{display:block;height:5px;border-radius:3px;margin-top:.25rem;background:rgba(255,255,255,.06);}
+.tp-wrow .nm i s{display:block;height:100%;border-radius:3px;background:var(--tc);}
+.tp-wrow b{font-family:'Exo 2',sans-serif;color:#fff;font-size:.98rem;}
+</style>
+"""
+
+
+def _tp_rgba(hex_colour, alpha):
+    h = str(hex_colour).lstrip("#")
+    if len(h) != 6:
+        return f"rgba(148,163,184,{alpha})"
+    return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{alpha})"
+
+
+def tp_card_title(title, sub=""):
+    st.markdown(f'<div class="tp-ct"><b>{html.escape(title)}</b><span>{html.escape(sub)}</span></div>', unsafe_allow_html=True)
+
+
+def tp_style(fig, height, legend=False):
+    fig.update_layout(
+        template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=13), margin=dict(l=8, r=8, t=12, b=8),
+        showlegend=legend, legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
+        hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(family="Titillium Web, sans-serif", color="#EEF2F8", size=13)))
+    fig.update_xaxes(gridcolor="rgba(148,163,184,.08)", zeroline=False, linecolor="rgba(148,163,184,.25)", tickfont=dict(size=12))
+    fig.update_yaxes(gridcolor="rgba(148,163,184,.08)", zeroline=False, linecolor="rgba(148,163,184,.25)", tickfont=dict(size=12))
+    return fig
+
+
+def tp_show(fig, key):
+    st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
+
+
+# ---------------------------------------------------------------- data
+@st.cache_data(ttl=3600, show_spinner=False)
+def tp_results_frame(season):
+    """One row per driver per Grand Prix (Jolpica results snapshot)."""
+    rows = []
+    for race in fetch_api_results(season) or []:
+        rnd = _tp_int(race.get("round"))
+        if rnd is None:
+            continue
+        circ = race.get("Circuit", {}) or {}
+        loc = circ.get("Location", {}) or {}
+        for res in race.get("Results", []) or []:
+            drv, con = res.get("Driver", {}) or {}, res.get("Constructor", {}) or {}
+            ptxt = str(res.get("positionText", ""))
+            rows.append({
+                "round": rnd, "race": race.get("raceName", f"Round {rnd}"), "date": race.get("date", ""),
+                "country": loc.get("country", ""), "locality": loc.get("locality", ""), "circuit": circ.get("circuitName", ""),
+                "lat": _tp_float(loc.get("lat"), np.nan), "lon": _tp_float(loc.get("long"), np.nan),
+                "code": str(drv.get("code") or str(drv.get("familyName", ""))[:3]).upper(),
+                "given": drv.get("givenName", ""), "family": drv.get("familyName", ""), "number": drv.get("permanentNumber") or res.get("number", ""),
+                "team": con.get("name", ""), "grid": _tp_int(res.get("grid"), 0) or 0,
+                "pos": _tp_int(res.get("position")), "classified": ptxt.isdigit(), "ptext": ptxt,
+                "status": res.get("status", ""), "laps": _tp_int(res.get("laps"), 0) or 0,
+                "points": _tp_float(res.get("points")), "fl_rank": _tp_int((res.get("FastestLap") or {}).get("rank")),
+            })
+    return pd.DataFrame(rows)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def tp_quali_frame(season):
+    rows = []
+    for race in fs.load_qualifying_results(season) or []:
+        rnd = _tp_int(race.get("round"))
+        for q in race.get("QualifyingResults", []) or []:
+            drv = q.get("Driver", {}) or {}
+            rows.append({"round": rnd, "family": drv.get("familyName", ""), "code": str(drv.get("code") or "").upper(),
+                         "team": (q.get("Constructor") or {}).get("name", ""), "qpos": _tp_int(q.get("position")),
+                         "q1": _tp_laptime(q.get("Q1")), "q2": _tp_laptime(q.get("Q2")), "q3": _tp_laptime(q.get("Q3"))})
+    return pd.DataFrame(rows)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def tp_sprint_frame(season):
+    return pd.DataFrame(fs.load_sprint_points(season) or [], columns=["round", "team", "driver", "points"])
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def tp_team_table(season):
+    """Season numbers for every constructor (used for ranks, comparisons and the reliability table)."""
+    res, quali = tp_results_frame(season), tp_quali_frame(season)
+    out = {}
+    if res.empty:
+        return out
+    poles = {}
+    if not quali.empty:
+        for rnd, g in quali.groupby("round"):
+            top = g.sort_values("qpos").iloc[0]
+            poles[top["team"]] = poles.get(top["team"], 0) + 1
+    for team, g in res.groupby("team"):
+        one_two = sum(1 for _, rg in g.groupby("round") if {1, 2} <= set(rg["pos"].dropna().astype(int)))
+        started = g[~g["status"].str.lower().str.contains("did not start|withdrew", regex=True)]
+        out[team] = {"entries": len(started), "wins": int((g["pos"] == 1).sum()), "podiums": int((g["pos"] <= 3).sum()),
+                     "poles": poles.get(team, int((g["grid"] == 1).sum()) if quali.empty else 0),
+                     "one_two": one_two, "dnfs": int((~started["classified"]).sum()),
+                     "races": g["round"].nunique()}
+        out[team]["finish_rate"] = 1 - out[team]["dnfs"] / out[team]["entries"] if out[team]["entries"] else None
+    return out
+
+
+# ---------------------------------------------------------------- sections
+def tp_navigation(team_name, order, season):
+    key = f"tp_pick_{season}"
+    st.session_state[key] = team_name
+    idx = order.index(team_name) if team_name in order else 0
+
+    def _go(target):
+        st.session_state.selected_team = target
+        st.session_state.selected_driver = None
+
+    def _picked():
+        _go(st.session_state[key])
+
+    c_back, c_prev, c_pick, c_next, c_season = st.columns([1.1, 1, 3.2, 1, 1.1], gap="small")
+    with c_back:
+        st.button("← All teams", key="back_from_team", on_click=_go, args=(None,), width="stretch")
+    with c_prev:
+        st.button("◂ Previous", key="tp_prev", on_click=_go, args=(order[idx - 1],), disabled=idx == 0, width="stretch")
+    with c_pick:
+        st.selectbox("Constructor", order, key=key, on_change=_picked, label_visibility="collapsed",
+                     format_func=lambda t: f"P{order.index(t) + 1} · {team_short_name(t)}")
+    with c_next:
+        st.button("Next ▸", key="tp_next", on_click=_go, args=(order[min(idx + 1, len(order) - 1)],),
+                  disabled=idx >= len(order) - 1, width="stretch")
+    with c_season:
+        st.markdown(f"<div style='text-align:right;color:#AAB7C9;font-weight:800;padding-top:8px;letter-spacing:.08em'>{season} SEASON</div>",
+                    unsafe_allow_html=True)
+
+
+def tp_story(team_name, season, rank_info, table, complete):
+    info, t = rank_info.get(team_name), table.get(team_name)
+    if not info or not t:
+        return "No race results are available for this team yet."
     short = team_short_name(team_name)
     ordered = sorted(rank_info.items(), key=lambda kv: kv[1]["rank"])
     if info["rank"] == 1 and len(ordered) > 1:
-        text = (f"{short} lead the constructors' championship on {info['points']:g} points, "
-                f"{info['points'] - ordered[1][1]['points']:g} clear of {team_short_name(ordered[1][0])}")
+        gap = info["points"] - ordered[1][1]["points"]
+        verb = "won the constructors' championship" if complete else "lead the constructors' championship"
+        text = f"{short} {verb} with {info['points']:g} points, {gap:g} ahead of {team_short_name(ordered[1][0])}."
     else:
-        text = (f"{short} sit P{info['rank']} on {info['points']:g} points, "
-                f"{ordered[0][1]['points'] - info['points']:g} behind {team_short_name(ordered[0][0])}")
-    if team["gain"] is not None:
-        text += f", and gain {team['gain']:+.1f} places per race on average"
-    return text + "."
+        gap = ordered[0][1]["points"] - info["points"]
+        verb = "finished" if complete else "sit"
+        text = f"{short} {verb} P{info['rank']} with {info['points']:g} points, {gap:g} behind {team_short_name(ordered[0][0])}."
+    bits = []
+    if t["wins"]:
+        bits.append(f"{t['wins']} win{'s' if t['wins'] != 1 else ''}")
+    if t["podiums"]:
+        bits.append(f"{t['podiums']} podium{'s' if t['podiums'] != 1 else ''}")
+    if bits:
+        text += " " + " and ".join(bits) + f" from {t['races']} Grands Prix."
+    return text
 
 
-def td_driver_html(driver, season, color, points):
-    src = (image_uri(PROJECT_ROOT / clean_driver_filename(driver["first_name"], driver["last_name"], season), 200)
-           or driver.get("headshot_url") or DEFAULT_HEADSHOT)
-    pts = f"{points:g} pts for the team" if points is not None else ""
-    return (f'<div class="td-driver" style="--tc:{color}"><img src="{html.escape(str(src), quote=True)}" alt="">'
-            f'<div><div class="td-num">#{html.escape(str(driver.get("driver_number") or "—"))}</div>'
-            f'<div class="td-name">{html.escape(str(driver["first_name"]))} <b>{html.escape(driver["last_name"].upper())}</b></div>'
-            f'<div class="td-pts">{pts}</div></div></div>')
+def tp_header(team_name, season, color, rank_info, table, prev_rank, complete):
+    info = rank_info.get(team_name)
+    logo = image_uri(fs.team_logo_file(team_name), 200)
+    car_path = find_car_image(team_name, season)
+    car = image_uri(car_path, 1100, as_jpeg=str(car_path).lower().endswith((".jpg", ".jpeg"))) if car_path else ""
+    year_in_name = bool(re.search(r"20\d\d", Path(str(car_path)).as_posix())) if car_path else False
+    livery = ("" if (not car_path or year_in_name or int(season) == TP_LATEST_SEASON)
+              else f'<small>Image shows the team\'s latest livery · {season} car image not available</small>')
+    chips = []
+    if info:
+        ordered = sorted(rank_info.items(), key=lambda kv: kv[1]["rank"])
+        if info["rank"] == 1 and complete:
+            chips.append('<span class="tp-chip gold">🏆 Constructors\' champion</span>')
+        else:
+            chips.append(f'<span class="tp-chip">🏁 P{info["rank"]} in the championship</span>')
+        chips.append(f'<span class="tp-chip">⭐ {info["points"]:g} pts</span>')
+        if info["rank"] == 1 and len(ordered) > 1:
+            chips.append(f'<span class="tp-chip">↔ +{info["points"] - ordered[1][1]["points"]:g} over {html.escape(team_short_name(ordered[1][0]))}</span>')
+        elif len(ordered) > 1:
+            ahead = ordered[info["rank"] - 2]
+            chips.append(f'<span class="tp-chip">↔ {ahead[1]["points"] - info["points"]:g} behind {html.escape(team_short_name(ahead[0]))}</span>')
+        prev = (prev_rank or {}).get(team_lineage(team_name))
+        if prev_rank is not None:
+            if prev is None:
+                chips.append('<span class="tp-chip">✨ First season</span>')
+            else:
+                diff = prev - info["rank"]
+                cls, arrow = ("up", "▲") if diff > 0 else (("down", "▼") if diff < 0 else ("", "="))
+                chips.append(f'<span class="tp-chip {cls}">{arrow} {abs(diff) if diff else ""} vs P{prev} in {int(season) - 1}</span>'
+                             .replace("  ", " "))
+    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="">' if logo else ""
+    car_html = f'<img src="{html.escape(car, quote=True)}" alt="">' if car else ""
+    st.markdown(f"""<div class="tp-head" style="--tc:{color}"><div>
+        <div class="tp-kicker">Constructor · {season}</div>
+        <div class="tp-name">{logo_html}<h1>{html.escape(team_short_name(team_name))}</h1></div>
+        <div class="tp-story">{html.escape(tp_story(team_name, season, rank_info, table, complete))}</div>
+        <div class="tp-chips">{''.join(chips)}</div></div>
+      <div class="tp-car">{car_html}{livery}</div></div>""".replace("\n", " "), unsafe_allow_html=True)
+
+
+def tp_metric_cards(team_name, color, table, info):
+    t = table.get(team_name)
+    if not t:
+        return
+    races = max(t["races"], 1)
+    pts = info["points"] if info else 0
+    best_wins = max((v["wins"] for v in table.values()), default=0)
+    cards = [
+        ("points", color, "Points", f"{pts:g}", f"<b>{pts / races:.1f}</b> per Grand Prix weekend"),
+        ("trophy", "#F5C542", "Wins", t["wins"], f"from <b>{t['races']}</b> Grands Prix"
+         + (" · most of any team" if t["wins"] and t["wins"] == best_wins else "")),
+        ("podium", "#C9D1DC", "Podiums", t["podiums"], f"top-three finishes from <b>{t['entries']}</b> starts"),
+        ("pole", "#B36BFF", "Poles", t["poles"], "fastest in qualifying (before grid penalties)"),
+        ("onetwo", "#55B8F2", "1-2 finishes", t["one_two"], "both cars first and second" if t["one_two"] else "never finished 1-2"),
+        ("check", TP_GREEN if (t["finish_rate"] or 0) >= 0.9 else "#FFD166", "Finish rate",
+         f"{(t['finish_rate'] or 0):.0%}", f"<b>{t['dnfs']}</b> retirement{'s' if t['dnfs'] != 1 else ''} in {t['entries']} starts"),
+    ]
+    st.markdown('<div class="tp-mcards">' + "".join(
+        f'<div class="tp-mcard" style="--ac:{ac}"><div class="tp-mhead"><span class="tp-micon">{_TP_SVG.format(TP_ICONS[ic])}</span>'
+        f'<span class="tp-mlabel">{lab}</span></div><div class="tp-mvalue">{val}</div><div class="tp-msub">{sub}</div></div>'
+        for ic, ac, lab, val, sub in cards) + '</div>', unsafe_allow_html=True)
+
+
+def _tp_driver_stats(res_team, sprints, family):
+    d = res_team[res_team["family"] == family]
+    cls = d[d["classified"]]
+    pts = float(d["points"].sum()) + float(sprints.loc[sprints["driver"] == family, "points"].sum()) if not sprints.empty else float(d["points"].sum())
+    return {"points": pts, "races": d["round"].nunique(), "best": int(cls["pos"].min()) if not cls.empty else None,
+            "avg": float(cls["pos"].mean()) if not cls.empty else None, "podiums": int((d["pos"] <= 3).sum()),
+            "dnfs": int((~d["classified"]).sum()), "wins": int((d["pos"] == 1).sum())}
+
+
+def tp_driver_lineup(team_name, season, color, main, res_team, sprints):
+    team_sprints = sprints[sprints["team"] == team_name] if not sprints.empty else sprints
+    colours = [color, _lighten(color, 0.45)]
+    cards, segs = [], []
+    for i, drv in enumerate(main[:2]):
+        s = _tp_driver_stats(res_team, team_sprints, drv["last_name"])
+        face = tp_face(drv, season, 320)
+        num = html.escape(str(drv.get("driver_number") or ""))
+        avg_txt = f"P{s['avg']:.1f}" if s["avg"] else "—"
+        cards.append(
+            f'<div class="tp-drv" style="--dc:{colours[i]}"><span class="num">{num}</span><img src="{html.escape(face, quote=True)}" alt="">'
+            f'<div class="info"><div class="first">{html.escape(drv["first_name"])}</div><div class="last">{html.escape(drv["last_name"])}</div>'
+            f'<div class="pts">{s["points"]:g} pts for the team · {s["races"]} races</div><div class="tp-dstats">'
+            f'<div><small>Best</small><b>{"P" + str(s["best"]) if s["best"] else "—"}</b></div>'
+            f'<div><small>Avg finish</small><b>{avg_txt}</b></div>'
+            f'<div><small>Podiums</small><b>{s["podiums"]}</b></div><div><small>DNFs</small><b>{s["dnfs"]}</b></div></div></div></div>')
+        segs.append((drv["last_name"], s["points"], colours[i]))
+    mains = {d["last_name"] for d in main[:2]}
+    ghosts = []
+    for fam, g in res_team[~res_team["family"].isin(mains)].groupby("family"):
+        s = _tp_driver_stats(res_team, team_sprints, fam)
+        ghosts.append((g["given"].iloc[0], fam, s["races"], s["points"]))
+    if ghosts:
+        segs.append(("Stand-ins", sum(p for *_, p in ghosts), "#5B6577"))
+    st.markdown(f'<div class="tp-drivers">{"".join(cards)}</div>', unsafe_allow_html=True)
+    cols = st.columns(max(len(main[:2]), 1), gap="small")
+    for idx, drv in enumerate(main[:2]):
+        with cols[idx]:
+            if st.button(f"View {drv['last_name']} profile ›", key=f"teampage_view_{season}_{team_name}_{idx}", type="tertiary", width="stretch"):
+                st.session_state.selected_driver = drv["last_name"]
+                st.session_state.driver_origin = "team"
+                st.rerun()
+    total = sum(p for _, p, _ in segs)
+    if total > 0:
+        bar = "".join(f'<i style="width:{p / total * 100:.2f}%;background:{c}" title="{html.escape(n)} · {p:g} pts"></i>' for n, p, c in segs if p > 0)
+        keys = "".join(f'<span><i style="background:{c}"></i>{html.escape(n)} <b>{p:g}</b> ({p / total:.0%})</span>' for n, p, c in segs)
+        extra = ""
+        if ghosts:
+            extra = '<div class="tp-ghosts">Also drove: ' + "".join(
+                f'<span>{html.escape(gv)} {html.escape(fam)} · {r} race{"s" if r != 1 else ""} · {p:g} pts</span>' for gv, fam, r, p in ghosts) + "</div>"
+        st.markdown(f'<div class="tp-split"><div class="tp-card-title">Who scored the team\'s points (incl. sprints)</div>'
+                    f'<div class="tp-split-bar">{bar}</div><div class="tp-split-keys">{keys}</div>{extra}</div>', unsafe_allow_html=True)
+
+
+def _tp_spread(values, min_gap):
+    """Push end-label positions apart so they never overlap (keeps order)."""
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    out = list(values)
+    for a, b in zip(order, order[1:]):
+        if out[b] - out[a] < min_gap:
+            out[b] = out[a] + min_gap
+    return out
+
+
+def tp_points_race(team_name, season, stats, rank_info):
+    """Every team in its own colour (faint); the selected team bold. End labels never overlap."""
+    rounds = stats["rounds"]
+    if not rounds:
+        return
+    x = list(range(1, len(rounds) + 1))
+    order = [t for t in sorted(rank_info, key=lambda t: rank_info[t]["rank"]) if t in stats["teams"]]
+    fig = go.Figure()
+    ends = []
+    for t in sorted(order, key=lambda t: t == team_name):  # selected team drawn last (on top)
+        c = team_colour_for(t, season=season)
+        mine = t == team_name
+        cum = stats["teams"][t]["cum"]
+        fig.add_trace(go.Scatter(
+            x=x, y=cum, mode="lines+markers" if mine else "lines", opacity=1 if mine else 0.42,
+            line=dict(color=c, width=4.5 if mine else 2), marker=dict(size=7, color=c, line=dict(width=1.5, color=TP_SURFACE)),
+            customdata=[r["name"] for r in rounds],
+            hovertemplate=f"<b>{html.escape(team_short_name(t))}</b> · %{{customdata}}<br>%{{y:g}} pts<extra></extra>", showlegend=False))
+        ends.append((t, cum[-1], c, mine))
+    top = max((e[1] for e in ends), default=1) or 1
+    ends.sort(key=lambda e: e[1])
+    ys = _tp_spread([e[1] for e in ends], top * 0.052)
+    for (t, pts, c, mine), y in zip(ends, ys):
+        label = f"<b>{html.escape(team_short_name(t))} {pts:g}</b>" if mine else f"{html.escape(team_short_name(t))} {pts:g}"
+        fig.add_annotation(x=x[-1], y=y, text=label, xanchor="left", xshift=10, showarrow=False,
+                           font=dict(size=13 if mine else 11, color=c))
+    tp_style(fig, TP_PAIR_H)
+    fig.update_layout(margin=dict(l=8, r=128, t=12, b=8))
+    fig.update_xaxes(title="Round", dtick=1 if len(x) <= 12 else 2, range=[0.6, x[-1] + 0.4])
+    fig.update_yaxes(title="Cumulative points", range=[0, max(max(ys), top) * 1.05])
+    tp_show(fig, "tp_points_race")
+
+
+def tp_rank_by_round(team_name, season, stats):
+    """Option A: solid step line, scale zoomed to the positions actually held, labelled changes."""
+    teams = stats["teams"]
+    n = len(stats["rounds"])
+    if not n or team_name not in teams:
+        return
+    names = list(teams)
+    ranks = []
+    for i in range(n):
+        ordered = sorted(names, key=lambda t: (-teams[t]["cum"][i], t))
+        ranks.append(ordered.index(team_name) + 1)
+    c = team_colour_for(team_name, season=season)
+    x = list(range(1, n + 1))
+    lo, hi = min(ranks), max(ranks)
+    base = hi + 0.6
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=x, y=[base] * n, mode="lines", line=dict(width=0, color=c, shape="hv"), hoverinfo="skip", showlegend=False))
+    fig.add_trace(go.Scatter(x=x, y=ranks, mode="lines+markers", line=dict(color=c, width=4, shape="hv"),
+                             fill="tonexty", fillcolor=_tp_rgba(c, 0.16),
+                             marker=dict(size=8, color=c, line=dict(width=2, color=TP_SURFACE)),
+                             customdata=[r["name"] for r in stats["rounds"]],
+                             hovertemplate="After %{customdata} (round %{x})<br><b>P%{y}</b> in the standings<extra></extra>", showlegend=False))
+    lead = [xi for xi, r in zip(x, ranks) if r == 1]
+    if lead:
+        fig.add_trace(go.Scatter(x=lead, y=[1] * len(lead), mode="markers", marker=dict(symbol="star", size=15, color="#F5C542",
+                                                                                         line=dict(width=1, color=TP_SURFACE)),
+                                 hovertemplate="Leading the championship after round %{x}<extra></extra>", showlegend=False))
+    changes = [i for i in range(1, n) if ranks[i] != ranks[i - 1]]
+    if len(changes) > 6:  # busy midfield season: label only the first time the best position was reached, and the final one
+        first_best = next(i for i in range(n) if ranks[i] == lo)
+        changes = sorted({first_best, n - 1} - {0})
+    for i in changes:
+        up = ranks[i] < ranks[i - 1] if i > 0 else True
+        fig.add_annotation(x=x[i], y=ranks[i], text=f"<b>P{ranks[i]}</b> after R{x[i]}", showarrow=False, yshift=-18 if up else 18,
+                           xanchor="center", font=dict(size=11, color=TP_GREEN if up else TP_RED))
+    fig.add_annotation(x=x[0], y=ranks[0], text=f"Start P{ranks[0]}", showarrow=False, yshift=18, xanchor="left",
+                       font=dict(size=11, color="#9AA8BA"))
+    tp_style(fig, TP_PAIR_H)
+    fig.update_layout(margin=dict(l=8, r=18, t=12, b=8))
+    fig.update_yaxes(autorange=False, range=[base, max(lo - 0.7, 0.3)], tickmode="array", tickvals=list(range(lo, hi + 1)),
+                     ticktext=[f"P{p}" for p in range(lo, hi + 1)], title=None)
+    fig.update_xaxes(title="Round", dtick=1 if n <= 12 else 2, range=[0.5, n + 0.9])
+    tp_show(fig, "tp_rank_round")
+
+
+def tp_results_grid(team_name, season, res, main):
+    rt = res[res["team"] == team_name]
+    rounds = res[["round", "country", "race"]].drop_duplicates("round").sort_values("round")
+    fams = [d["last_name"] for d in main[:2]] + sorted(set(rt["family"]) - {d["last_name"] for d in main[:2]})
+    color = team_colour_for(team_name, season=season)
+    head = "".join(f'<th title="Round {r} · {html.escape(n, quote=True)}">{html.escape(tp_race_code(n, c))}</th>' for r, c, n in rounds.itertuples(index=False))
+    body = []
+    for i, fam in enumerate(fams):
+        d = rt[rt["family"] == fam].set_index("round")
+        if d.empty:
+            continue
+        code = d["code"].iloc[0]
+        dc = color if i == 0 else (_lighten(color, 0.45) if i == 1 else "#5B6577")
+        cells = []
+        for rnd, _, _ in rounds.itertuples(index=False):
+            if rnd not in d.index:
+                cells.append('<td class="abs">·</td>')
+                continue
+            r = d.loc[rnd]
+            if isinstance(r, pd.DataFrame):
+                r = r.iloc[0]
+            tip = html.escape(f"{r['race']}: started P{r['grid'] or 'L'}, " + (f"finished P{int(r['pos'])}" if r["classified"] else f"retired ({r['status']})")
+                              + f" · {r['points']:g} pts", quote=True)
+            if not r["classified"]:
+                cells.append(f'<td class="dnf" title="{tip}">✕</td>')
+                continue
+            p = int(r["pos"])
+            cls = "win" if p == 1 else "pod" if p == 2 else "p3" if p == 3 else "pts" if r["points"] > 0 else "nopts"
+            cells.append(f'<td class="{cls}" title="{tip}">{p}</td>')
+        body.append(f'<tr><td class="lbl"><b style="--dc:{dc}">{html.escape(code)}</b></td>{"".join(cells)}</tr>')
+    legend = ('<div class="tp-legend"><span><i style="background:#F5C542"></i>Win</span><span><i style="background:#BFC8D4"></i>P2</span>'
+              '<span><i style="background:#D08A52"></i>P3</span><span><i style="background:rgba(46,204,113,.42)"></i>Points</span>'
+              '<span><i style="background:rgba(148,163,184,.16)"></i>No points</span><span><i style="background:rgba(240,90,103,.32)"></i>✕ Retired</span>'
+              '<span>· did not race · hover a cell for details</span></div>')
+    st.markdown(f'<div class="tp-grid"><table><tr><th></th>{head}</tr>{"".join(body)}</table>{legend}</div>', unsafe_allow_html=True)
+
+
+def tp_points_per_round(team_name, season, res, sprints, main):
+    rt = res[res["team"] == team_name]
+    ts_all = sprints[sprints["team"] == team_name] if not sprints.empty else sprints
+    if rt["points"].sum() <= 0 and (ts_all.empty or ts_all["points"].sum() <= 0):
+        st.markdown('<div class="tp-note" style="margin-top:.6rem">No points scored yet this season, so the points-per-weekend chart is hidden.</div>',
+                    unsafe_allow_html=True)
+        return
+    rounds = res[["round", "country", "race"]].drop_duplicates("round").sort_values("round")
+    labels = [tp_race_code(n, c) for c, n in zip(rounds["country"], rounds["race"])]
+    color = team_colour_for(team_name, season=season)
+    fams = [d["last_name"] for d in main[:2]]
+    others = sorted(set(rt["family"]) - set(fams))
+    fig = go.Figure()
+    totals = np.zeros(len(rounds))
+    groups = [(f, color if i == 0 else _lighten(color, 0.45)) for i, f in enumerate(fams)] + ([("Stand-ins", "#8EA0B5")] if others else [])
+    for fam, c in groups:
+        sel = rt[rt["family"].isin(others)] if fam == "Stand-ins" else rt[rt["family"] == fam]
+        vals = np.array([float(sel.loc[sel["round"] == r, "points"].sum()) for r in rounds["round"]])
+        totals += vals
+        name = fam if fam == "Stand-ins" else (sel["code"].iloc[0] if not sel.empty else fam)
+        fig.add_trace(go.Bar(x=labels, y=vals, name=name, marker=dict(color=c, line=dict(width=1, color=TP_SURFACE)),
+                             customdata=list(rounds["race"]), hovertemplate=f"<b>{html.escape(name)}</b> · %{{customdata}}<br>%{{y:g}} pts<extra></extra>"))
+    if not ts_all.empty and ts_all["points"].sum() > 0:
+        vals = np.array([float(ts_all.loc[ts_all["round"] == r, "points"].sum()) for r in rounds["round"]])
+        totals += vals
+        fig.add_trace(go.Bar(x=labels, y=vals, name="Sprint",
+                             marker=dict(color="rgba(238,242,248,.78)", line=dict(width=1, color=TP_SURFACE), pattern=dict(shape="/", fgcolor=color, size=7)),
+                             customdata=list(rounds["race"]), hovertemplate="<b>Sprint</b> · %{customdata}<br>%{y:g} pts<extra></extra>"))
+    fig.add_trace(go.Scatter(x=labels, y=totals, mode="text", text=[f"{v:g}" if v else "" for v in totals], textposition="top center",
+                             textfont=dict(size=12, color="#EEF2F8"), hoverinfo="skip", showlegend=False))
+    avg = float(totals.mean()) if len(totals) else 0
+    fig.add_hline(y=avg, line=dict(color="rgba(238,242,248,.45)", width=1.5, dash="dash"))
+    fig.add_annotation(x=1, xref="paper", y=avg, text=f"avg {avg:.1f}", xanchor="right", yanchor="bottom", showarrow=False,
+                       font=dict(size=11, color="#C9D3E1"))
+    tp_style(fig, 330, legend=True)
+    fig.update_layout(barmode="stack", bargap=0.28, margin=dict(l=8, r=8, t=34, b=8), legend=dict(traceorder="normal"))
+    fig.update_xaxes(categoryorder="array", categoryarray=labels, tickangle=0, tickfont=dict(size=11))
+    fig.update_yaxes(title="Points per weekend", range=[0, max(totals.max() * 1.15, 1)])
+    tp_show(fig, "tp_points_round")
+
+
+def tp_duel(team_name, season, res, quali, sprints, main):
+    if len(main) < 2:
+        st.info("A teammate duel needs two main drivers this season.")
+        return
+    a, b = main[0], main[1]
+    fa, fb = a["last_name"], b["last_name"]
+    color = team_colour_for(team_name, season=season)
+    ca, cb = color, _lighten(color, 0.45)
+    rt = res[res["team"] == team_name]
+    A, B = rt[rt["family"] == fa].set_index("round"), rt[rt["family"] == fb].set_index("round")
+    shared = sorted(set(A.index) & set(B.index))
+    qt = quali[quali["team"] == team_name] if not quali.empty else quali
+    QA = qt[qt["family"] == fa].set_index("round") if not qt.empty else pd.DataFrame()
+    QB = qt[qt["family"] == fb].set_index("round") if not qt.empty else pd.DataFrame()
+    q, r, gaps = [0, 0], [0, 0], []
+    for rnd in shared:
+        if rnd in QA.index and rnd in QB.index:
+            qa, qb = QA.loc[rnd], QB.loc[rnd]
+            if pd.notna(qa["qpos"]) and pd.notna(qb["qpos"]) and qa["qpos"] != qb["qpos"]:
+                q[0 if qa["qpos"] < qb["qpos"] else 1] += 1
+            for col in ("q3", "q2", "q1"):
+                if pd.notna(qa[col]) and pd.notna(qb[col]):
+                    gaps.append((rnd, float(qb[col] - qa[col]), col.upper()))
+                    break
+        else:
+            ga, gb = A.loc[rnd, "grid"], B.loc[rnd, "grid"]
+            if ga and gb and ga != gb:
+                q[0 if ga < gb else 1] += 1
+        if A.loc[rnd, "classified"] and B.loc[rnd, "classified"]:
+            r[0 if A.loc[rnd, "pos"] < B.loc[rnd, "pos"] else 1] += 1
+    ts = sprints[sprints["team"] == team_name] if not sprints.empty else sprints
+    sa, sb = _tp_driver_stats(rt, ts, fa), _tp_driver_stats(rt, ts, fb)
+    rows = [("Qualifying H2H", q[0], q[1], True, "{:g}"), ("Race H2H", r[0], r[1], True, "{:g}"),
+            ("Points", sa["points"], sb["points"], True, "{:g}"), ("Podiums", sa["podiums"], sb["podiums"], True, "{:g}"),
+            ("Wins", sa["wins"], sb["wins"], True, "{:g}"),
+            ("Avg finish", sa["avg"], sb["avg"], False, "P{:.1f}"), ("Retirements", sa["dnfs"], sb["dnfs"], False, "{:g}")]
+    grey = "rgba(148,163,184,.32)"
+    won = [0, 0]
+    html_rows = []
+    for lab, va, vb, high, fmt in rows:
+        if va is None or vb is None:
+            continue
+        tie = abs(va - vb) < 1e-9
+        win_a = not tie and ((va > vb) if high else (va < vb))
+        win_b = not tie and not win_a
+        won[0] += win_a
+        won[1] += win_b
+        if high:
+            top = max(va, vb)
+            wa, wb = (va / top * 100, vb / top * 100) if top else (0, 0)
+        else:  # lower is better: the better value gets the longer bar
+            worst = max(va, vb)
+            wa = 100 if tie else (100 if win_a else (min(va, vb) / va * 100 if va else 100))
+            wb = 100 if tie else (100 if win_b else (min(va, vb) / vb * 100 if vb else 100))
+            if worst == 0:
+                wa = wb = 100
+        fill_a = grey if (tie or not win_a) else ca
+        fill_b = grey if (tie or not win_b) else cb
+        mid = f'{lab}{" · =" if tie else ""}'
+        html_rows.append(
+            f'<div class="tp-drow"><span class="v {"win" if win_a else ("tie" if tie else "")}">{fmt.format(va)}</span>'
+            f'<div class="bar l"><i style="width:{max(wa, 3):.1f}%;background:{fill_a}"></i></div>'
+            f'<span class="lab">{mid}</span>'
+            f'<div class="bar"><i style="width:{max(wb, 3):.1f}%;background:{fill_b}"></i></div>'
+            f'<span class="v r {"win" if win_b else ("tie" if tie else "")}">{fmt.format(vb)}</span></div>')
+    total = len(html_rows)
+    if won[0] == won[1]:
+        verdict = f"Dead even: <b>{won[0]}–{won[1]}</b> across {total} head-to-heads"
+    else:
+        lead, lw, tw = (fa, won[0], won[1]) if won[0] > won[1] else (fb, won[1], won[0])
+        verdict = f"<b>{html.escape(lead)}</b> won <b>{lw}</b> of {total} head-to-heads" + (f" · {tw} to {fb if lead == fa else fa}" if tw else "")
+    face_a, face_b = tp_face(a, season, 90), tp_face(b, season, 90)
+    c_score, c_gap = st.columns(2, gap="medium")
+    with c_score:
+        with st.container(key="tpcard_duel"):
+            tp_card_title("Head to head", "rounds where both raced · race H2H only when both finished")
+            st.markdown(f'<div class="tp-board"><div class="tp-duel-head">'
+                        f'<div><img src="{html.escape(face_a, quote=True)}" alt=""><span style="color:{ca};font-size:1.05rem;letter-spacing:0">{html.escape(fa.upper())}</span></div>'
+                        f'<span>VS</span><div><span style="color:{cb};font-size:1.05rem;letter-spacing:0">{html.escape(fb.upper())}</span>'
+                        f'<img src="{html.escape(face_b, quote=True)}" alt=""></div></div>'
+                        f'<div class="tp-verdict">{verdict}</div>{"".join(html_rows)}</div>', unsafe_allow_html=True)
+    with c_gap:
+        with st.container(key="tpcard_qgap"):
+            if not gaps:
+                tp_card_title("Qualifying gap")
+                st.markdown('<div class="tp-board" style="justify-content:center;text-align:center;color:#9AA8BA">'
+                            'Qualifying lap times are not available for this team.</div>', unsafe_allow_html=True)
+                return
+            y = [g for _, g, _ in gaps]
+            med = float(np.median(y))
+            tp_card_title("Qualifying gap per round", f"median {abs(med):.3f}s to {fa if med > 0 else fb} · same session (Q3, else Q2, else Q1)")
+            names = res.drop_duplicates("round").set_index("round")
+            x = [tp_race_code(names.loc[rnd, "race"], names.loc[rnd, "country"]) for rnd, _, _ in gaps]
+            lim = float(min(max(np.percentile(np.abs(y), 90) * 1.35, 0.3), 1.5))
+            y_plot = [max(min(v, lim), -lim) for v in y]
+            fig = go.Figure(go.Bar(
+                x=x, y=y_plot, marker=dict(color=[ca if v > 0 else cb for v in y], line=dict(width=1, color=TP_SURFACE)),
+                customdata=[[abs(v), fa if v > 0 else fb, s, "  (bar capped)" if abs(v) > lim else ""] for v, (_, _, s) in zip(y, gaps)],
+                hovertemplate="%{x}: <b>%{customdata[1]}</b> quicker by %{customdata[0]:.3f}s (%{customdata[2]})%{customdata[3]}<extra></extra>",
+                showlegend=False))
+            fig.add_hline(y=0, line=dict(color="rgba(238,242,248,.4)", width=1))
+            fig.add_hline(y=med, line=dict(color="rgba(238,242,248,.55)", width=1.5, dash="dash"))
+            fig.add_annotation(x=0.01, xref="paper", y=lim, text=f"▲ {html.escape(fa)} quicker", xanchor="left", yanchor="top",
+                               showarrow=False, font=dict(size=12, color=ca))
+            fig.add_annotation(x=0.01, xref="paper", y=-lim, text=f"▼ {html.escape(fb)} quicker", xanchor="left", yanchor="bottom",
+                               showarrow=False, font=dict(size=12, color=cb))
+            fig.add_annotation(x=1, xref="paper", y=med, text=f"median {abs(med):.3f}s", xanchor="right", yanchor="bottom",
+                               showarrow=False, font=dict(size=11, color="#C9D3E1"))
+            tp_style(fig, TP_PAIR_H)
+            fig.update_layout(margin=dict(l=8, r=12, t=8, b=8))
+            fig.update_yaxes(title="Gap (s)", range=[-lim * 1.08, lim * 1.08])
+            fig.update_xaxes(categoryorder="array", categoryarray=x, tickangle=0, tickfont=dict(size=10.5))
+            tp_show(fig, "tp_quali_gap")
+
+
+def tp_where_scored(team_name, season, res, sprints):
+    color = team_colour_for(team_name, season=season)
+    rt = res[res["team"] == team_name]
+    cal = res.drop_duplicates("round")[["round", "race", "country", "lat", "lon"]].sort_values("round")
+    ts = sprints[sprints["team"] == team_name] if not sprints.empty else sprints
+    rows = []
+    for rnd, race, country, lat, lon in cal.itertuples(index=False):
+        g = rt[rt["round"] == rnd]
+        pts = float(g["points"].sum()) + (float(ts.loc[ts["round"] == rnd, "points"].sum()) if not ts.empty else 0)
+        best = int(g.loc[g["classified"], "pos"].min()) if g["classified"].any() else None
+        rows.append({"round": rnd, "race": race, "country": country, "lat": lat, "lon": lon, "pts": pts, "best": best, "raced": not g.empty})
+    df = pd.DataFrame(rows)
+    top = df["pts"].max() if not df.empty else 0
+    c_map, c_list = st.columns([1.7, 1], gap="medium")
+    with c_map:
+        with st.container(key="tpcard_map"):
+            tp_card_title("Points by Grand Prix", "bigger and brighter = more points (incl. sprint) · hollow = no points")
+            fig = go.Figure()
+            zero = df[df["pts"] <= 0]
+            if not zero.empty:
+                fig.add_trace(go.Scattergeo(lon=zero["lon"], lat=zero["lat"], mode="markers",
+                                            marker=dict(size=9, color="rgba(0,0,0,0)", line=dict(width=1.6, color="#8EA0B5")),
+                                            hovertext=[f"<b>{r}</b><br>No points" + (f" · best P{b}" if b else "") for r, b in zip(zero["race"], zero["best"])],
+                                            hoverinfo="text", showlegend=False))
+            pos = df[df["pts"] > 0].sort_values("pts")  # biggest drawn last (on top)
+            if not pos.empty:
+                share = (pos["pts"] / top).tolist()
+                fig.add_trace(go.Scattergeo(
+                    lon=pos["lon"], lat=pos["lat"], mode="markers+text",
+                    marker=dict(size=[9 + 34 * s ** 0.8 for s in share], color=[_tp_rgba(color, 0.35 + 0.6 * s) for s in share],
+                                line=dict(width=1.5, color="#FFFFFF")),
+                    text=[f"{p:g}" if s >= 0.8 else "" for p, s in zip(pos["pts"], share)], textposition="middle center",
+                    textfont=dict(size=11, color="#0B0E14"),
+                    hovertext=[f"<b>{r}</b><br>{p:g} pts" + (f" · best P{b}" if b else "") for r, p, b in zip(pos["race"], pos["pts"], pos["best"])],
+                    hoverinfo="text", showlegend=False))
+            fig.update_geos(projection_type="natural earth", showland=True, landcolor="#1A2130", showocean=True, oceancolor="#0B0E14",
+                            showcountries=True, countrycolor="rgba(148,163,184,.18)", coastlinecolor="rgba(148,163,184,.25)",
+                            showframe=False, bgcolor="rgba(0,0,0,0)", lataxis_range=[-50, 72])
+            tp_style(fig, TP_PAIR_H)
+            fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+            tp_show(fig, "tp_where_map")
+    with c_list:
+        with st.container(key="tpcard_weekends"):
+            tp_card_title("Best & toughest weekends", "points scored (incl. sprint)")
+            raced = df[df["raced"]]
+            best3 = raced.sort_values(["pts", "best"], ascending=[False, True]).head(3)
+            worst3 = raced.sort_values(["pts", "best"], ascending=[True, False], na_position="first").head(3)
+
+            def items(sub):
+                return "".join(
+                    f'<div class="tp-wrow" style="--tc:{color}"><span class="cc">{html.escape(tp_race_code(r, c))}</span>'
+                    f'<span class="nm">{html.escape(r.replace(" Grand Prix", " GP"))}<em>{"best finish P" + str(b) if b else "no classified finish"}</em>'
+                    f'<i><s style="width:{(p / top * 100) if top else 0:.1f}%"></s></i></span><b>{p:g} pts</b></div>'
+                    for r, c, p, b in zip(sub["race"], sub["country"], sub["pts"], sub["best"]))
+            st.markdown(f'<div class="tp-wlist"><div><h4>Best weekends</h4>{items(best3)}</div>'
+                        f'<div><h4>Toughest weekends</h4>{items(worst3)}</div></div>', unsafe_allow_html=True)
 
 
 def render_team_page(team_name, teams, season):
-    """VIEW D: compact hero (car + KPIs + drivers) with the analytics chart above the fold."""
+    """Team page: header, KPIs, drivers, championship fight, race by race, teammate duel, where they scored."""
+    st.markdown(TP_CSS + TP_CSS_V2, unsafe_allow_html=True)
     drivers_all = teams.get(team_name, [])
     main = [d for d in drivers_all if d.get("role", "main") == "main"] or drivers_all[:2]
-    ghosts = [d for d in drivers_all if d.get("role") == "ghost"]
     color = team_colour_for(team_name, main or drivers_all, season)
     stats = get_team_season_stats(season)
     ranks = build_team_rank_info(stats, fetch_constructor_standings(season))
-    team = stats["teams"].get(team_name)
-    info = ranks.get(team_name)
+    order = sorted(ranks, key=lambda t: ranks[t]["rank"]) or [team_name]
+    if team_name not in order:
+        order.append(team_name)
+    tp_navigation(team_name, order, season)
 
-    nav_l, nav_r = st.columns([4, 1])
-    with nav_l:
-        if st.button("← All teams", key="back_from_team"):
-            st.session_state.selected_team = None
-            st.session_state.selected_driver = None
-            st.rerun()
-    with nav_r:
-        st.markdown(f"<div style='text-align:right;color:#AAB7C9;font-weight:800;padding-top:8px'>{season} SEASON</div>", unsafe_allow_html=True)
-
-    st.markdown(
-        f"<div style='margin:0 0 .6rem'><div style='color:{color};font-size:.78rem;letter-spacing:.18em;font-weight:800'>TEAM INTELLIGENCE / {season}</div>"
-        f"<div style='color:#F7F9FD;font-size:clamp(1.7rem,2.6vw,2.6rem);font-weight:900;line-height:1.2'>{html.escape(str(team_name).upper())}</div>"
-        f"<div style='color:#AEB9C9;font-size:.95rem;margin-top:.2rem'>{html.escape(team_insight(team_name, stats, ranks))}</div></div>",
-        unsafe_allow_html=True)
-
-    hero_l, hero_r = st.columns([1.25, 1], gap="large")
-    with hero_l:
-        st.markdown(team_car_html(team_name, season, color, large=True), unsafe_allow_html=True)
-    with hero_r:
-        if team and team["entries"]:
-            kpis = [("Position", f"P{info['rank']}" if info else "—"), ("Points", f"{info['points']:g}" if info else "—"),
-                    ("Finish rate", f"{team['finish_rate']:.0%}"), ("Wins", team["wins"]),
-                    ("Podiums", team["podiums"]), ("Poles", team["poles"])]
-            cells = "".join(f'<div><b>{v}</b><span>{k}</span></div>' for k, v in kpis)
-            st.markdown(f'<div class="td-kpis" style="--tc:{color}">{cells}</div>', unsafe_allow_html=True)
-        else:
-            st.info("No race results are available for this team in the selected season yet.")
-        dcols = st.columns(max(len(main[:2]), 1), gap="small")
-        for idx, drv in enumerate(main[:2]):
-            with dcols[idx]:
-                pts = team["drivers"].get(drv["last_name"], {}).get("points") if team else None
-                st.markdown(td_driver_html(drv, season, color, pts), unsafe_allow_html=True)
-                if st.button(f"View {drv['last_name']} ›", key=f"teampage_view_{season}_{team_name}_{idx}",
-                             type="tertiary", width="stretch"):
-                    st.session_state.selected_driver = drv["last_name"]
-                    st.session_state.driver_origin = "team"
-                    st.rerun()
-
-    if not team or not team["entries"]:
+    res = tp_results_frame(season)
+    table = tp_team_table(season)
+    scheduled = fs.load_scheduled_race_count(season)
+    complete = (len(stats["rounds"]) >= scheduled) if scheduled else int(season) < TP_LATEST_SEASON
+    prev_rank = build_prev_rank(fetch_constructor_standings(int(season) - 1))
+    tp_header(team_name, season, color, ranks, table, prev_rank, complete)
+    if res.empty or team_name not in set(res["team"]):
+        st.info("No race results are available for this team in the selected season yet.")
         return
-    options = ["🏆 Points race", "🏁 Race by race", "⚔️ Teammate duel", "⏱️ Pace gap", "🔧 Reliability"]
-    view = st.segmented_control("Team analytics", options, default=options[0],
-                                key=f"team_view_{season}", label_visibility="collapsed") or options[0]
-    if view.startswith("🏆"):
-        st.plotly_chart(build_team_points_race_chart(stats, team_name, color), width="stretch")
-        st.caption("Cumulative Grand Prix and sprint points for the season.")
-    elif view.startswith("🏁"):
-        st.plotly_chart(build_team_race_by_race_chart(stats, team_name, main, color), width="stretch")
-        st.caption("Classified finishing position for each main driver. Red crosses are retirements.")
-    elif view.startswith("⚔️"):
-        fig = build_teammate_duel_chart(team, main, color)
-        if fig is not None:
-            st.plotly_chart(fig, width="stretch")
-            st.caption("Qualifying uses starting grid, race uses classified position, in rounds where both teammates started.")
-        else:
-            st.info("A teammate duel needs two main drivers with shared races this season.")
-    elif view.startswith("⏱️"):
-        code_to_team = {str(d.get("name_acronym") or d["last_name"][:3]).upper(): t for t, ds in teams.items() for d in ds}
-        try:
-            gap = compute_team_pace_gap(season, code_to_team)
-        except Exception as exc:
-            gap = pd.DataFrame()
-            st.warning(f"Pace gap could not be computed: {exc}")
-        mine = gap[gap["team"] == team_name] if not gap.empty else gap
-        if mine.empty:
-            st.info("Pace gap needs race laps for at least three teams in the local Parquet warehouse.")
-        else:
-            fig = go.Figure(go.Bar(
-                x=mine["event"], y=mine["gap_pct"], marker_color=color, customdata=mine["rank"],
-                hovertemplate="<b>%{x}</b><br>%{y:.2f}% slower than the fastest team<br>Pace rank P%{customdata}<extra></extra>"))
-            _style_driver_figure(fig, "Race Pace Gap to the Fastest Team (median clean lap)", color, height=400)
-            fig.update_yaxes(title="Gap (%) · 0 = fastest team", rangemode="tozero")
-            fig.update_xaxes(tickangle=-40)
-            st.plotly_chart(fig, width="stretch")
-            st.caption(f"Median gap across {len(mine)} races: {mine['gap_pct'].median():.2f}%. Descriptive only: tyre compounds, fuel load, traffic and safety cars are not controlled.")
-    else:
-        st.markdown(strip_legend_html(), unsafe_allow_html=True)
-        rows = "".join(strip_row_html(str(d.get("name_acronym") or d["last_name"][:3]).upper(),
-                                       team["drivers"].get(d["last_name"], {}).get("cells", {}), stats["rounds"], height=26)
-                       for d in main[:2])
-        st.markdown(f'<div class="tr-bigstrip">{rows}</div>', unsafe_allow_html=True)
-        if team["dnf_list"]:
-            st.markdown(f"**{team['dnfs']} retirement(s) in {team['entries']} entries**")
-            st.dataframe(pd.DataFrame(team["dnf_list"]).rename(columns={"round": "Round", "event": "Grand Prix", "driver": "Driver", "status": "Status"}),
-                         hide_index=True, width="stretch")
-        else:
-            st.success("No retirements recorded for this team in the selected season.")
+    sprints, quali = tp_sprint_frame(season), tp_quali_frame(season)
+    rt = res[res["team"] == team_name]
+
+    tp_metric_cards(team_name, color, table, ranks.get(team_name))
+
+    tp_section("Driver line-up", "points, results and share of the team's score", "team")
+    tp_driver_lineup(team_name, season, color, main, rt, sprints)
+
+    tp_section("Championship fight", "the whole field's points race · the team's position after every round", "trend")
+    c_pts, c_rank = st.columns(2, gap="medium")
+    with c_pts:
+        with st.container(key="tpcard_race"):
+            tp_card_title("Points race", "every team · selected team in bold")
+            tp_points_race(team_name, season, stats, ranks)
+    with c_rank:
+        with st.container(key="tpcard_rank"):
+            tp_card_title("Championship position by round", "★ = leading the championship")
+            tp_rank_by_round(team_name, season, stats)
+
+    tp_section("Race by race", "every result for every car · points scored each weekend", "flag")
+    tp_results_grid(team_name, season, res, main)
+    with st.container(key="tpcard_weekly"):
+        tp_card_title("Points per weekend", "stacked by driver and sprint · number = weekend total · dashed = season average")
+        tp_points_per_round(team_name, season, res, sprints, main)
+
+    tp_section("Teammate duel", "who had the upper hand inside the garage", "duel")
+    tp_duel(team_name, season, res, quali, sprints, main)
+
+    tp_section("Where they scored", "points by Grand Prix around the calendar", "globe")
+    tp_where_scored(team_name, season, res, sprints)
+    st.markdown('<div class="tp-note" style="margin-top:1rem">Sources: Jolpica (Ergast-compatible) race, qualifying and sprint results '
+                'cached in for1sight_warehouse.</div>', unsafe_allow_html=True)
+
 
 # ==========================================
 # 5. SESSION STATE & GLOBAL ROUTING
@@ -2112,7 +2873,7 @@ hr {{ border-color: #333b4b !important; margin: 1.5rem 0 !important; }}
  [data-testid='stMetric'] {{ padding: 10px; }}
 }}
 </style>
-<div class='for1sight-eyebrow'>FOR1SIGHT / DRIVER INTELLIGENCE · {st.session_state.global_season}</div>
+<div class='for1sight-eyebrow'>FOR1SIGHT / {'TEAM' if st.session_state.get('selected_team') and not st.session_state.get('selected_driver') else 'DRIVER'} INTELLIGENCE · {st.session_state.global_season}</div>
 <div class='for1sight-theme-line'></div>
 """, unsafe_allow_html=True)
 
