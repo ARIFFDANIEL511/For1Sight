@@ -27,6 +27,7 @@ from future_race_predictor import (
     predict_event,
     validate_warehouse,
 )
+from future_race_predictor import normalize_event_name
 
 st.set_page_config(
     page_title="Prediction Analysis | For1Sight",
@@ -1609,27 +1610,447 @@ def render_empty_results_state(grid_ready: bool):
 
 
 # ---------------------------------------------------------------------------
+# V4 redesign layer (Historical Performance style). Prediction logic unchanged.
+# ---------------------------------------------------------------------------
+try:
+    import sys as _sys
+    if str(ROOT) not in _sys.path:
+        _sys.path.insert(0, str(ROOT))
+    import for1sight_shared as F  # shared race results, logos, image resizing
+except Exception:  # the page still works without the shared helpers
+    F = None
+
+PA_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,700;0,800;0,900;1,800;1,900&family=Titillium+Web:wght@400;600;700;900&display=swap');
+.pa-hero{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 24px;border:1px solid #273245;border-left:5px solid #E10600;
+  border-radius:16px;background:linear-gradient(110deg,rgba(225,6,0,.18),rgba(17,24,38,.95) 58%);margin-bottom:14px;}
+.pa-hero .k{color:#ff5a5a;font-size:.7rem;font-weight:900;letter-spacing:.2em;}
+.pa-hero h1{margin:.15rem 0 .2rem;padding:0;font-family:'Exo 2',sans-serif;font-size:2rem;font-weight:900;font-style:italic;color:#fff;text-transform:uppercase;line-height:1.05;}
+.pa-hero .s{color:#AEB9C9;font-size:.9rem;max-width:760px;}
+.pa-chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.7rem;}
+.pa-chips span{display:inline-flex;align-items:center;gap:.35rem;padding:.25rem .7rem;border-radius:999px;font-size:.72rem;font-weight:800;letter-spacing:.05em;
+  color:#DDE4EE;border:1px solid rgba(148,163,184,.22);background:rgba(255,255,255,.05);}
+.pa-chips span b{font-family:'Exo 2',sans-serif;color:#fff;font-size:.85rem;}
+.pa-hero .lights{display:flex;gap:7px;padding:9px 12px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid #2b3445;}
+.pa-hero .lights i{width:16px;height:16px;border-radius:50%;background:#E10600;box-shadow:0 0 10px rgba(225,6,0,.8);}
+.stepper{margin:.2rem 0 .4rem !important;}
+.stepper .step{padding:.45rem .8rem !important;}
+.pa-sec{display:flex;align-items:center;gap:.7rem;margin:2rem 0 .9rem;}
+.pa-sec::before{content:"";width:4px;height:26px;background:#E10600;border-radius:2px;}
+.pa-sec .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:0 0 auto;
+  background:linear-gradient(135deg,rgba(225,6,0,.95),rgba(150,4,0,.95));box-shadow:0 3px 10px rgba(225,6,0,.3);}
+.pa-sec .ic svg{width:18px;height:18px;}
+.pa-sec h3{margin:0;padding:0;font-family:'Exo 2',sans-serif;font-size:1.3rem;font-weight:800;font-style:italic;color:#fff;text-transform:uppercase;letter-spacing:.05em;}
+.pa-sec small{color:#9AA8BA;font-size:.85rem;align-self:flex-end;padding-bottom:.2rem;}
+[class*="st-key-pacard_"]{background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:16px;padding:14px 16px 8px;gap:.55rem;}
+[class*="st-key-pacard_"] [data-testid="stPlotlyChart"]{background:transparent !important;border:none !important;}
+.pa-ct{display:flex;align-items:baseline;gap:.6rem;white-space:nowrap;overflow:hidden;height:22px;}
+.pa-ct b{font-size:.74rem;letter-spacing:.15em;text-transform:uppercase;color:#C9D3E1;font-weight:800;}
+.pa-ct span{font-size:.78rem;color:#7F8EA3;overflow:hidden;text-overflow:ellipsis;}
+.pa-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:.6rem;height:420px;}
+.pa-fact{background:rgba(26,32,45,.92);border:1px solid rgba(148,163,184,.18);border-left:3px solid #E10600;border-radius:12px;padding:.7rem .9rem;
+  display:flex;flex-direction:column;justify-content:center;}
+.pa-fact small{font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.pa-fact b{font-family:'Exo 2',sans-serif;font-size:1.4rem;font-weight:900;color:#fff;line-height:1.15;margin:.15rem 0;}
+.pa-fact span{font-size:.74rem;color:#8EA0B5;}
+.pa-teams{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;}
+.pa-team{position:relative;display:flex;flex-direction:column;gap:.45rem;padding:.6rem .7rem;border-radius:12px;overflow:hidden;
+  border:1px solid color-mix(in srgb,var(--tc) 40%,rgba(148,163,184,.18));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--tc) 22%,transparent),rgba(26,32,45,.95) 70%);}
+.pa-team .th{display:flex;align-items:center;gap:.5rem;}
+.pa-team .th img{height:22px;max-width:60px;object-fit:contain;filter:drop-shadow(0 0 4px rgba(255,255,255,.25));}
+.pa-team .th b{font-size:.78rem;color:#fff;letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pa-team .ds{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;}
+.pa-drv{display:flex;align-items:center;gap:.45rem;background:rgba(0,0,0,.22);border-radius:9px;padding:.25rem .4rem;min-width:0;}
+.pa-drv img{width:38px;height:38px;border-radius:50%;object-fit:cover;object-position:top center;background:rgba(255,255,255,.06);flex:0 0 auto;}
+.pa-drv div{display:flex;flex-direction:column;line-height:1.1;min-width:0;}
+.pa-drv div b{font-family:'Exo 2',sans-serif;color:#fff;font-size:.9rem;}
+.pa-drv div span{color:#8EA0B5;font-size:.66rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.grid-stage{grid-template-columns:repeat(4,minmax(0,1fr)) !important;max-width:none !important;column-gap:1rem !important;}
+.grid-stage .grid-slot{height:38px !important;}
+.grid-stage .grid-slot:nth-child(odd){margin-bottom:10px !important;}
+.grid-stage .grid-slot:nth-child(even){margin-top:10px !important;}
+@media (max-width:900px){.grid-stage{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}}
+.pa-podium{display:flex;align-items:flex-end;gap:.9rem;margin-bottom:.6rem;}
+.pa-step{position:relative;flex:1 1 0;min-width:0;border-radius:14px 14px 10px 10px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--tc) 26%,transparent),rgba(26,32,45,.95) 78%);
+  border:1px solid color-mix(in srgb,var(--tc) 45%,rgba(148,163,184,.18));border-bottom:4px solid var(--medal);}
+.pa-step .lg{position:absolute;top:.75rem;left:.9rem;height:32px;max-width:100px;object-fit:contain;filter:drop-shadow(0 0 6px rgba(255,255,255,.28));}
+.pa-step .pp{position:absolute;top:.5rem;right:.8rem;font-family:'Exo 2',sans-serif;font-size:2.3rem;font-weight:900;font-style:italic;color:var(--medal);line-height:1;}
+.pa-step .bd{display:flex;align-items:flex-end;gap:.6rem;padding:0 .9rem .8rem;}
+.pa-step .bd img{height:128px;width:auto;object-fit:contain;flex:0 0 auto;}
+.pa-step .nm{min-width:0;padding-bottom:.1rem;}
+.pa-step .nm span{display:block;font-size:.8rem;color:#cfd8e6;}
+.pa-step .nm b{display:block;font-family:'Exo 2',sans-serif;font-size:1.25rem;color:#fff;text-transform:uppercase;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pa-step .tm{font-size:.78rem;color:var(--tc);font-weight:800;filter:brightness(1.35);margin-top:.15rem;}
+.pa-step .sc{font-size:.78rem;color:#cfd8e6;margin-top:.35rem;}
+.pa-step .sc b{font-family:'Exo 2',sans-serif;color:#fff;font-size:1rem;}
+@media (max-width:1100px){.pa-teams{grid-template-columns:repeat(2,minmax(0,1fr));}.pa-facts{height:auto;}}
+@media (max-width:700px){.pa-podium{flex-direction:column;align-items:stretch}.pa-step{min-height:0!important}}
+</style>
+"""
+
+_PA_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</svg>'
+PA_ICONS = {
+    "01": '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+    "02": '<circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9" r="2.6"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M14.5 14.6c3.3-.6 6.5 1.6 6.5 5.4"/>',
+    "03": '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M3.5 15h17M12 4v16"/>',
+    "04": '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/>',
+    "05": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    "06": '<path d="M3 6h5c4 0 4 12 8 12h5M3 18h5c2 0 3-3 4-6"/>',
+    "07": '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+    "08": '<path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/>',
+}
+
+
+_display_driver_name_fastf1 = display_driver_name
+
+
+@st.cache_data(show_spinner=False)
+def _roster_full_names(season: int) -> dict:
+    """Driver code -> full name from the saved season roster (used when FastF1 is unavailable)."""
+    if F is None:
+        return {}
+    try:
+        roster_json = F.get_season_roster(int(season)) or {}
+    except Exception:
+        return {}
+    return {str(d.get("name_acronym", "")).upper(): f"{d.get('first_name', '')} {d.get('last_name', '')}".strip()
+            for drivers in roster_json.values() for d in drivers if d.get("name_acronym")}
+
+
+def display_driver_name(code: str, driver_lookup: dict):
+    """FastF1 full name first; the saved 2026 roster as a fallback so names and headshots still resolve offline."""
+    name = _display_driver_name_fastf1(code, driver_lookup)
+    if name == str(code).upper():
+        name = _roster_full_names(TARGET_SEASON_ROSTER).get(str(code).upper(), name)
+    return name
+
+
+def section_heading(number: str, title: str, note: str = ""):
+    """Section header in the dashboard-wide style (icon badge, uppercase italic title, short note)."""
+    icon = PA_ICONS.get(str(number), PA_ICONS["05"])
+    st.markdown(f'<div class="pa-sec"><span class="ic">{_PA_SVG.format(icon)}</span><h3>{html.escape(title)}</h3>'
+                f'<small>{html.escape(note)}</small></div>', unsafe_allow_html=True)
+
+
+def pa_card_title(title: str, sub: str = ""):
+    st.markdown(f'<div class="pa-ct"><b>{html.escape(title)}</b><span>{html.escape(sub)}</span></div>', unsafe_allow_html=True)
+
+
+def pa_image_uri(path, width: int = 240) -> str:
+    """Down-scaled cached data URI (keeps the page light even with 3 MB headshots)."""
+    if not path:
+        return ""
+    if F is not None:
+        try:
+            return F.image_uri(path, width)
+        except Exception:
+            pass
+    mime = mimetypes.guess_type(Path(path).name)[0] or "image/png"
+    return f"data:{mime};base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
+
+
+def pa_headshot(code: str, driver_lookup: dict, width: int = 160) -> str:
+    name = display_driver_name(code, driver_lookup)
+    return pa_image_uri(find_local_asset("headshots", name, asset_year=TARGET_SEASON_ROSTER), width)
+
+
+def pa_logo(team: str, width: int = 160) -> str:
+    return pa_image_uri(find_local_asset("logos", str(team), asset_year=TARGET_SEASON_ROSTER), width)
+
+
+# ---------- circuit map + facts --------------------------------------------------
+PA_GEOJSON = ROOT / "for1sight_warehouse" / "f1_circuits.geojson"
+PA_GEOJSON_URL = "https://raw.githubusercontent.com/bacinger/f1-circuits/master/f1-circuits.geojson"
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def pa_circuit_outlines():
+    data = None
+    if PA_GEOJSON.exists():
+        try:
+            data = json.loads(PA_GEOJSON.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = None
+    if data is None:
+        try:
+            import requests
+            res = requests.get(PA_GEOJSON_URL, timeout=20)
+            res.raise_for_status()
+            data = res.json()
+            PA_GEOJSON.write_text(json.dumps(data), encoding="utf-8")
+        except Exception:
+            return []
+    out = []
+    for feat in (data or {}).get("features", []):
+        geom = feat.get("geometry") or {}
+        kind = geom.get("type")
+        lines = [geom.get("coordinates") or []] if kind == "LineString" else (geom.get("coordinates") or [] if kind in ("MultiLineString", "Polygon") else [])
+        pts = [p for line in lines for p in line if isinstance(p, (list, tuple)) and len(p) >= 2]
+        if len(pts) < 5:
+            continue
+        out.append((lines, float(np.mean([p[0] for p in pts])), float(np.mean([p[1] for p in pts])), feat.get("properties") or {}))
+    return out
+
+
+def pa_outline_for(lat, lon, max_km: float = 6.0):
+    if lat is None or lon is None or pd.isna(lat) or pd.isna(lon):
+        return None
+    best, best_km = None, max_km
+    for item in pa_circuit_outlines():
+        _, clon, clat, _ = item
+        km = float(np.hypot((clat - lat) * 111.0, (clon - lon) * 111.0 * np.cos(np.radians(lat))))
+        if km < best_km:
+            best, best_km = item, km
+    return best
+
+
+def pa_mapbox_token() -> str:
+    import os
+    try:
+        token = st.secrets.get("MAPBOX_TOKEN", "") or ""
+    except Exception:
+        token = ""
+    return str(token or os.environ.get("MAPBOX_TOKEN", "")).strip()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def pa_event_facts(event_norm: str, seasons: tuple) -> dict:
+    """Circuit location, laps and most recent winner for a catalogue event (from the Jolpica results snapshots)."""
+    facts = {"lat": None, "lon": None, "circuit": "", "locality": "", "country": "", "laps": None,
+             "winner": None, "winner_year": None, "winner_team": ""}
+    if F is None:
+        return facts
+    for year in sorted(seasons, reverse=True):
+        try:
+            races = F.fetch_api_results(int(year)) or []
+        except Exception:
+            continue
+        for race in races:
+            if normalize_event_name(race.get("raceName", "")) != event_norm:
+                continue
+            loc = (race.get("Circuit") or {}).get("Location") or {}
+            results = race.get("Results") or []
+            if facts["lat"] is None:
+                try:
+                    facts.update(lat=float(loc.get("lat")), lon=float(loc.get("long")))
+                except (TypeError, ValueError):
+                    pass
+                facts.update(circuit=(race.get("Circuit") or {}).get("circuitName", ""), locality=loc.get("locality", ""),
+                             country=loc.get("country", ""))
+            if results and facts["winner"] is None:
+                win = next((r for r in results if str(r.get("position")) == "1"), results[0])
+                facts.update(winner=(win.get("Driver") or {}).get("code") or (win.get("Driver") or {}).get("familyName"),
+                             winner_year=int(year), winner_team=(win.get("Constructor") or {}).get("name", ""),
+                             laps=max(int(r.get("laps") or 0) for r in results))
+            if facts["lat"] is not None and facts["winner"] is not None:
+                return facts
+    return facts
+
+
+def pa_circuit_map(facts: dict, outline) -> None:
+    lat, lon = facts.get("lat"), facts.get("lon")
+    if lat is None or lon is None:
+        st.info("Circuit coordinates are not available for this Grand Prix.")
+        return
+    use_map = hasattr(go, "Scattermap")
+    trace = go.Scattermap if use_map else go.Scattermapbox
+    fig = go.Figure()
+    if outline:
+        lines = outline[0]
+        for line in lines:
+            xs, ys = [p[0] for p in line], [p[1] for p in line]
+            fig.add_trace(trace(lon=xs, lat=ys, mode="lines", line=dict(width=10, color="rgba(225,6,0,.25)"), hoverinfo="skip", showlegend=False))
+            fig.add_trace(trace(lon=xs, lat=ys, mode="lines", line=dict(width=3.5, color="#FF2A1F"), hoverinfo="skip", showlegend=False))
+        all_x = [p[0] for line in lines for p in line]
+        all_y = [p[1] for line in lines for p in line]
+        centre = dict(lon=(min(all_x) + max(all_x)) / 2, lat=(min(all_y) + max(all_y)) / 2)
+        span = max((max(all_x) - min(all_x)) * np.cos(np.radians(centre["lat"])), max(all_y) - min(all_y), 0.004)
+        zoom = float(np.clip(np.log2(360 / span) - 1.15, 11, 16.5))
+        sf = lines[0][0]
+        fig.add_trace(trace(lon=[sf[0]], lat=[sf[1]], mode="markers", marker=dict(size=13, color="#FFFFFF"),
+                            hovertemplate=f"<b>{html.escape(facts.get('circuit') or '')}</b><br>Start / finish line<extra></extra>",
+                            showlegend=False))
+    else:
+        centre, zoom = dict(lon=lon, lat=lat), 13.4
+        fig.add_trace(trace(lon=[lon], lat=[lat], mode="markers", marker=dict(size=14, color="#FF2A1F"),
+                            hovertemplate=f"<b>{html.escape(facts.get('circuit') or '')}</b><extra></extra>", showlegend=False))
+    token = pa_mapbox_token()
+    if token:
+        tiles = f"https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/256/{{z}}/{{x}}/{{y}}@2x?access_token={token}"
+        layout = dict(style="white-bg", center=centre, zoom=zoom,
+                      layers=[dict(below="traces", sourcetype="raster", sourceattribution="© Mapbox © OpenStreetMap", source=[tiles])])
+    else:
+        layout = dict(style="carto-darkmatter", center=centre, zoom=zoom, layers=[])
+    fig.update_layout(**({"map": layout} if use_map else {"mapbox": layout}))
+    fig.update_layout(height=420, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor="rgba(0,0,0,0)", showlegend=False,
+                      hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8")))
+    st.plotly_chart(fig, use_container_width=True, key="pa_circuit_map", config={"displaylogo": False, "scrollZoom": True})
+
+
+def pa_circuit_facts(facts: dict, outline, seasons_label: str, catalogue_size: int) -> None:
+    props = outline[3] if outline else {}
+    length = None
+    if props.get("length"):
+        length = float(props["length"]) / 1000 if float(props["length"]) > 100 else float(props["length"])
+    laps = facts.get("laps")
+    cards = [
+        ("Track length", f"{length:.3f} km" if length else "—", "one lap of the circuit"),
+        ("Race laps", f"{laps}" if laps else "—", f"latest race ({facts.get('winner_year') or '—'})"),
+        ("Race distance", f"≈ {laps * length:.1f} km" if laps and length else "—", "laps × track length"),
+        ("First Grand Prix", f"{props.get('firstgp')}" if props.get("firstgp") else "—", f"circuit opened {props.get('opened')}" if props.get("opened") else ""),
+        ("In the model's data", seasons_label or "—", f"one of {catalogue_size} events (2024–2026)"),
+        ("Last winner here", f"{facts.get('winner') or '—'}" + (f" · {facts['winner_year']}" if facts.get("winner_year") else ""),
+         html.escape(str(facts.get("winner_team") or ""))),
+    ]
+    st.markdown('<div class="pa-facts">' + "".join(
+        f'<div class="pa-fact"><small>{k}</small><b>{html.escape(str(v))}</b><span>{s}</span></div>' for k, v, s in cards) + "</div>",
+        unsafe_allow_html=True)
+
+
+# ---------- 02 lineup ----------------------------------------------------------
+def render_team_lineup(codes: list, driver_lookup: dict, roster_asof: pd.DataFrame) -> None:
+    teams: dict[str, list] = {}
+    for code in codes:
+        try:
+            team = str(roster_asof.loc[code, "constructor"])
+        except (KeyError, TypeError):
+            team = "Unknown"
+        teams.setdefault(team, []).append(code)
+    cards = []
+    for team, members in teams.items():
+        accent = team_accent_colour(team)
+        logo = pa_logo(team, 140)
+        logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="">' if logo else ""
+        drivers = []
+        for code in members:
+            info = driver_lookup.get(code, {})
+            full = display_driver_name(code, driver_lookup)
+            face = pa_headshot(code, driver_lookup, 110)
+            num = str(info.get("DriverNumber") or "")
+            img = f'<img src="{html.escape(face, quote=True)}" alt="">' if face else '<img alt="">'
+            drivers.append(f'<div class="pa-drv" title="{html.escape(full, quote=True)}">{img}<div><b>{html.escape(code)}</b>'
+                           f'<span>{"#" + html.escape(num) + " · " if num else ""}{html.escape(full.split()[-1] if full else code)}</span></div></div>')
+        cards.append(f'<div class="pa-team" style="--tc:{accent}"><div class="th">{logo_html}<b>{html.escape(team)}</b></div>'
+                     f'<div class="ds">{"".join(drivers)}</div></div>')
+    st.markdown(f'<div class="pa-teams">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+
+# ---------- 04 podium ------------------------------------------------------------
+def render_prediction_podium(lead_result: pd.DataFrame, driver_lookup: dict, roster_asof: pd.DataFrame) -> None:
+    rows = lead_result.head(3).reset_index(drop=True)
+    medals = {1: "#F5C542", 2: "#C9D1DC", 3: "#D08A52"}
+    heights = {1: 250, 2: 222, 3: 196}
+    blocks = []
+    for pos in (2, 1, 3):
+        if pos > len(rows):
+            continue
+        row = rows.iloc[pos - 1]
+        code = str(row["driver_code"]).upper()
+        try:
+            team = str(roster_asof.loc[code, "constructor"])
+        except (KeyError, TypeError):
+            team = "Unknown"
+        full = display_driver_name(code, driver_lookup)
+        first, last = (full.rsplit(" ", 1) + [""])[:2] if " " in full else ("", full)
+        face = pa_headshot(code, driver_lookup, 260)
+        logo = pa_logo(team, 160)
+        blocks.append(
+            f'<div class="pa-step" style="--tc:{team_accent_colour(team)};--medal:{medals[pos]};min-height:{heights[pos]}px">'
+            + (f'<img class="lg" src="{html.escape(logo, quote=True)}" alt="">' if logo else "")
+            + f'<div class="pp">P{pos}</div><div class="bd">'
+            + (f'<img src="{html.escape(face, quote=True)}" alt="">' if face else "")
+            + f'<div class="nm"><span>{html.escape(first)}</span><b>{html.escape(last or code)}</b><div class="tm">{html.escape(team)}</div>'
+              f'<div class="sc">Relative model score <b>{float(row["race_win_probability"]):.1%}</b><br>'
+              f'starts P{int(row["starting_grid"])}</div></div></div></div>')
+    st.markdown(f'<div class="pa-podium">{"".join(blocks)}</div>', unsafe_allow_html=True)
+
+
+# ---------- 05 charts -------------------------------------------------------------
+def pa_bar_chart(result: pd.DataFrame, value_column: str, roster: pd.DataFrame, driver_lookup: dict,
+                 show_all: bool, value_label: str, key: str) -> None:
+    data = result.sort_values(value_column, ascending=False, kind="mergesort").reset_index(drop=True)
+    if not show_all:
+        data = data.head(10)
+    codes = [str(c).upper() for c in data["driver_code"]]
+    teams = []
+    for c in codes:
+        try:
+            teams.append(str(roster.loc[c, "constructor"]))
+        except (KeyError, TypeError):
+            teams.append("Unknown")
+    names = [display_driver_name(c, driver_lookup) for c in codes]
+    labels = [f"P{i} · {c}" for i, c in enumerate(codes, start=1)]
+    vals = pd.to_numeric(data[value_column], errors="coerce").fillna(0.0).tolist()
+    fig = go.Figure(go.Bar(
+        y=labels, x=vals, orientation="h",
+        marker=dict(color=[team_accent_colour(t) for t in teams], line=dict(width=[2.5] + [0] * (len(vals) - 1), color="#FFFFFF")),
+        text=[f"{v:.1%}" for v in vals], textposition="outside", textfont=dict(size=12, color="#EEF2F8"), cliponaxis=False,
+        customdata=[[n, t, int(g)] for n, t, g in zip(names, teams, data["starting_grid"])],
+        hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>" + value_label + ": %{x:.2%}<br>Starts P%{customdata[2]}<extra></extra>",
+        showlegend=False))
+    fig.update_layout(template="plotly_dark", height=max(300, 34 * len(vals) + 60), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=13), margin=dict(l=8, r=60, t=10, b=8),
+                      bargap=0.28, hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8", size=13)))
+    fig.update_xaxes(tickformat=".0%", gridcolor="rgba(148,163,184,.08)", zeroline=False, range=[0, max(vals) * 1.18 if vals else 1])
+    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(size=12))
+    st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo": False, "displayModeBar": False})
+
+
+def build_consensus_dot_chart(model_predictions: dict, model_names: list, roster: pd.DataFrame, top_n: int = 10):
+    """One row per driver (lead model's top 10), one dot per model at its predicted position."""
+    lead = model_predictions[model_names[0]].sort_values("predicted_rank")
+    order = [str(c).upper() for c in lead["driver_code"].head(top_n)]
+    colours = {"Gradient Boosting": "#E10600", "Random Forest": "#55B8F2", "Logistic Regression": "#F5C542"}
+    symbols = {"Gradient Boosting": "circle", "Random Forest": "diamond", "Logistic Regression": "square"}
+    fig = go.Figure()
+    spread_x, spread_y = [], []
+    for code in order:
+        ranks = []
+        for name in model_names:
+            frame = model_predictions[name]
+            hit = frame[frame["driver_code"].astype(str).str.upper() == code]
+            if not hit.empty:
+                ranks.append(int(hit.iloc[0]["predicted_rank"]))
+        if ranks:
+            spread_x += [min(ranks), max(ranks), None]
+            spread_y += [code, code, None]
+    fig.add_trace(go.Scatter(x=spread_x, y=spread_y, mode="lines", line=dict(color="rgba(238,242,248,.25)", width=6),
+                             hoverinfo="skip", showlegend=False))
+    for name in model_names:
+        frame = model_predictions[name].copy()
+        frame["code"] = frame["driver_code"].astype(str).str.upper()
+        frame = frame[frame["code"].isin(order)]
+        fig.add_trace(go.Scatter(x=frame["predicted_rank"], y=frame["code"], mode="markers", name=name,
+                                 marker=dict(size=13, color=colours.get(name, "#AAB5C5"), symbol=symbols.get(name, "circle"),
+                                             line=dict(width=1.5, color="#0F131B")),
+                                 customdata=frame[["race_win_probability"]].to_numpy(),
+                                 hovertemplate="<b>%{y}</b> · " + name + "<br>Predicted P%{x} · score %{customdata[0]:.1%}<extra></extra>"))
+    fig.update_layout(template="plotly_dark", height=420, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=13), margin=dict(l=8, r=10, t=34, b=8),
+                      legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, bgcolor="rgba(0,0,0,0)"),
+                      hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8", size=13)))
+    fig.update_xaxes(title="Predicted finishing position (short bar = models agree)", dtick=1, range=[0.5, max(12, top_n + 2)],
+                     gridcolor="rgba(148,163,184,.08)", zeroline=False)
+    fig.update_yaxes(categoryorder="array", categoryarray=order, autorange="reversed", showgrid=False)
+    return fig
+
+
+# ---------------------------------------------------------------------------
 # Header
 # ---------------------------------------------------------------------------
+st.markdown(PA_CSS, unsafe_allow_html=True)
 st.markdown(
     _flat(f"""
-    <div class="hero hero-v3">
-      <div class="hero-top">
-        <div>
-          <div class="hero-kicker">FOR1SIGHT · BIG DATA ANALYTICS</div>
-          <div class="hero-title">🏎️ Race Prediction Lab</div>
-          <div class="hero-sub">Pick a Grand Prix, set a hypothetical 2027 starting grid and watch three
-          machine-learning models call the podium.</div>
-        </div>
-        <div class="startlights" title="Lights out and away we go!"><span></span><span></span><span></span><span></span><span></span></div>
-      </div>
-      <div class="hero-stats">
-        <div class="hero-stat"><b>2027</b><span>Prediction season</span></div>
-        <div class="hero-stat"><b>22</b><span>Drivers on the grid</span></div>
-        <div class="hero-stat"><b>3</b><span>ML models compared</span></div>
-        <div class="hero-stat"><b>{len(FEATURE_COLUMNS)}</b><span>Model features</span></div>
-      </div>
-    </div>
+    <div class="pa-hero"><div>
+      <div class="k">FOR1SIGHT · BIG DATA ANALYTICS · V2.8 FUTURE RACE SIMULATOR</div>
+      <h1>Race Prediction Lab</h1>
+      <div class="s">Pick a Grand Prix, set a hypothetical 2027 starting grid and watch three machine-learning models call the podium.</div>
+      <div class="pa-chips"><span><b>2027</b> prediction season</span><span><b>22</b> drivers · fixed 2026 roster</span>
+        <span><b>3</b> ML models</span><span><b>{len(FEATURE_COLUMNS)}</b> model features</span><span>Gradient Boosting · lead model</span></div>
+    </div><div class="lights" title="Lights out and away we go!"><i></i><i></i><i></i><i></i><i></i></div></div>
     """),
     unsafe_allow_html=True,
 )
@@ -1671,20 +2092,14 @@ if len(roster) < 2 or race_catalog.empty:
     st.error("The warehouse does not contain enough driver or race information.")
     st.stop()
 
-st.markdown(
-    '<span class="pill">V2.8 · FUTURE RACE SIMULATOR</span> '
-    '<span class="pill">GRADIENT BOOSTING · LEAD MODEL</span> '
-    '<span class="pill">FIXED 2026 DRIVER ROSTER</span>',
-    unsafe_allow_html=True,
-)
 
 # ---------------------------------------------------------------------------
 # 01 Historical Grand Prix / circuit reference selection
 # ---------------------------------------------------------------------------
 section_heading(
     "01",
-    "Select Grand Prix / Circuit Reference",
-    "Choose from the combined historical event catalogue used during 2024–2026. The prediction target is fixed internally to 2027.",
+    "Circuit",
+    "pick a Grand Prix from the 2024–2026 catalogue · the prediction is for 2027",
 )
 
 try:
@@ -1711,23 +2126,15 @@ reference_year = int(selected_row["year"])
 reference_round = int(selected_row["round"]) if pd.notna(selected_row["round"]) else 1
 historical_seasons_label = str(selected_row["historical_seasons_label"])
 
-st.markdown(
-    _flat(f"""
-    <div class="circuit-card">
-      <div class="circuit-flag">{event_flag(selected_event)}</div>
-      <div>
-        <div class="circuit-name">{html.escape(selected_event)}</div>
-        <div class="chips">
-          <span class="pill">SEEN IN {html.escape(historical_seasons_label)}</span>
-          <span class="pill">TARGET 2027</span>
-          <span class="pill">{len(historical_catalog)} EVENTS IN CATALOGUE</span>
-        </div>
-        <div class="footnote" style="margin-top:.45rem;">The selected event category is passed to the V2.8 model.</div>
-      </div>
-    </div>
-    """),
-    unsafe_allow_html=True,
-)
+_facts = pa_event_facts(event_norm, tuple(int(y) for y in selected_row["historical_seasons"]))
+_outline = pa_outline_for(_facts.get("lat"), _facts.get("lon"))
+_c_map, _c_facts = st.columns([1.45, 1], gap="medium")
+with _c_map:
+    with st.container(key="pacard_map"):
+        pa_card_title(selected_event, f"{_facts.get('circuit') or ''} · {_facts.get('locality') or ''} · scroll to zoom")
+        pa_circuit_map(_facts, _outline)
+with _c_facts:
+    pa_circuit_facts(_facts, _outline, historical_seasons_label, len(historical_catalog))
 
 # Fixed 2026 roster: use the latest single event in the latest warehouse season.
 roster = roster.copy()
@@ -1779,35 +2186,9 @@ roster_asof["constructor"] = roster_asof["constructor"].fillna("Unknown").astype
 section_heading(
     "02",
     "2026 driver lineup",
-    "The 22 drivers are fixed to the 2026 roster. Future-season driver changes are outside this project scope.",
+    "the 22 drivers are fixed to the 2026 roster · grouped by team · hover a driver for the full name",
 )
-local_headshot_count = sum(
-    find_local_asset("headshots", display_driver_name(code, driver_lookup), asset_year=TARGET_SEASON_ROSTER) is not None
-    for code in codes
-)
-local_logo_count = sum(
-    find_local_asset(
-        "logos",
-        str(driver_lookup.get(code, {}).get("TeamName") or roster_asof.loc[code, "constructor"]),
-        asset_year=TARGET_SEASON_ROSTER,
-    ) is not None
-    for code in codes
-)
-st.caption(
-    f"Local assets detected: {local_headshot_count}/22 driver headshots · "
-    f"{local_logo_count}/22 team logos. Local images are preferred over online images."
-)
-
-with st.expander("View all 2026 driver cards", expanded=False):
-    card_cols = st.columns(4)
-    for i, code in enumerate(codes):
-        with card_cols[i % 4]:
-            render_driver_card(
-                code,
-                driver_lookup,
-                str(roster_asof.loc[code, "constructor"]),
-                asset_year=TARGET_SEASON_ROSTER,
-            )
+render_team_lineup(codes, driver_lookup, roster_asof)
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -1815,19 +2196,14 @@ with st.expander("View all 2026 driver cards", expanded=False):
 # ---------------------------------------------------------------------------
 section_heading(
     "03",
-    "Starting grid simulator",
-    "Choose drivers for each position, fill the remaining places using historical form, or randomise the complete grid.",
+    "Starting grid",
+    "set every slot yourself, pick the top five and fill the rest from historical form, or randomise",
 )
-mode = st.radio(
-    "Grid configuration",
-    [
-        "Manual grid",
-        "Choose P1–P5 + historical fill",
-        "Randomise entire grid",
-    ],
-    horizontal=True,
-    key="prediction_grid_mode",
-)
+_GRID_MODES = ["Manual grid", "Choose P1–P5 + historical fill", "Randomise entire grid"]
+if st.session_state.get("prediction_grid_mode") not in _GRID_MODES:
+    st.session_state.prediction_grid_mode = _GRID_MODES[0]
+mode = st.segmented_control("Grid configuration", _GRID_MODES, key="prediction_grid_mode",
+                            label_visibility="collapsed") or _GRID_MODES[0]
 
 if "for1sight_scenario_grid" not in st.session_state:
     st.session_state.for1sight_scenario_grid = None
@@ -1840,8 +2216,8 @@ if mode == "Manual grid":
     )
     selections = []
     with st.form(key=f"manual_grid_form_v28_{roster_key}"):
-        for row_start in range(0, 22, 4):
-            selector_cols = st.columns(4)
+        for row_start in range(0, 22, 6):
+            selector_cols = st.columns(6)
             for offset, column in enumerate(selector_cols):
                 i = row_start + offset
                 if i >= 22:
@@ -1944,16 +2320,13 @@ if grid:
         grid = None
 
 if grid:
-    st.markdown("#### Your starting grid")
+    pa_card_title("Your starting grid", "confirmed hypothetical order · colours show the constructor")
     grid_view = st.radio(
         "Grid view",
         ["🏁 Track view", "📋 List view"],
         horizontal=True,
         key="grid_view_v3",
         label_visibility="collapsed",
-    )
-    st.caption(
-        "Confirmed hypothetical starting order. Colours show the constructor; numbers are racing numbers."
     )
     if grid_view.startswith("🏁"):
         render_staggered_grid(grid, driver_lookup, roster_asof)
@@ -2068,36 +2441,14 @@ if results_are_current:
     lead_result = lead_result.sort_values("predicted_rank").reset_index(drop=True)
     consensus = compute_model_consensus(model_predictions, available_models)
 
-    st.markdown("---")
     section_heading(
         "04",
-        "Predicted Podium",
-        f"{context['event']} · 2027 prediction scenario · Historical reference: {context['historical_seasons']}",
+        "Predicted podium",
+        f"{context['event']} · 2027 scenario · lead model: Gradient Boosting · history from {context['historical_seasons']}",
     )
 
-    # Podium stage: P2 | P1 | P3, with P1 standing tallest.
-    podium_rows = lead_result.head(3).reset_index(drop=True)
-    podium_cols = st.columns(3, gap="medium")
-    for column, rank_index, spacer in zip(podium_cols, (1, 0, 2), (26, 0, 52)):
-        if rank_index >= len(podium_rows):
-            continue
-        driver_row = podium_rows.iloc[rank_index]
-        driver_code = str(driver_row["driver_code"]).upper()
-        try:
-            constructor = str(roster_asof.loc[driver_code, "constructor"])
-        except Exception:
-            constructor = "Unknown"
-        with column:
-            st.markdown(f"<div style='height:{spacer}px'></div>", unsafe_allow_html=True)
-            render_prediction_podium_card(
-                code=driver_code,
-                position_label=f"P{rank_index + 1}",
-                score=float(driver_row["race_win_probability"]),
-                driver_lookup=driver_lookup,
-                constructor=constructor,
-                asset_year=TARGET_SEASON_ROSTER,
-                position=rank_index + 1,
-            )
+    # Podium stage: equal-width blocks on one baseline, P1 tallest (same as Historical Performance)
+    render_prediction_podium(lead_result, driver_lookup, roster_asof)
 
     # Headline KPIs
     winner_row = lead_result.iloc[0]
@@ -2128,8 +2479,8 @@ if results_are_current:
 
     section_heading(
         "05",
-        "Driver Prediction Visualisation",
-        "Switch between relative scores, raw model-estimated win probability and a side-by-side model comparison.",
+        "Model predictions",
+        "relative score, raw win probability and how far the three models agree",
     )
 
     score_tab, probability_tab, consensus_tab = st.tabs(
@@ -2137,55 +2488,59 @@ if results_are_current:
     )
 
     with score_tab:
-        score_model = st.selectbox(
-            "Select machine-learning model",
-            available_models,
-            index=available_models.index("Gradient Boosting") if "Gradient Boosting" in available_models else 0,
-            key="relative_score_model_v28",
-        )
+        if st.session_state.get("relative_score_model_v28") not in available_models:
+            st.session_state.relative_score_model_v28 = "Gradient Boosting" if "Gradient Boosting" in available_models else available_models[0]
+        _c_m, _c_t = st.columns([3, 1])
+        with _c_m:
+            score_model = st.segmented_control("Model", available_models, key="relative_score_model_v28",
+                                               label_visibility="collapsed") or available_models[0]
+        with _c_t:
+            score_all = st.toggle("Show all 22", key="relative_score_all_v28")
         score_result = model_predictions[score_model].sort_values("predicted_rank").reset_index(drop=True)
         st.caption(
             "Normalised scores sum to 100% across the 22 drivers. "
             "They indicate relative ranking strength, not an independent probability of winning."
         )
-        render_result_chart(score_result, score_model, roster_asof, driver_lookup)
+        pa_bar_chart(score_result, "race_win_probability", roster_asof, driver_lookup, score_all, "Relative model score", "pa_score_chart")
 
     with probability_tab:
-        probability_model = st.selectbox(
-            "Select machine-learning model",
-            available_models,
-            index=available_models.index("Gradient Boosting") if "Gradient Boosting" in available_models else 0,
-            key="winning_probability_model_v28",
-        )
+        if st.session_state.get("winning_probability_model_v28") not in available_models:
+            st.session_state.winning_probability_model_v28 = "Gradient Boosting" if "Gradient Boosting" in available_models else available_models[0]
+        _c_m, _c_t = st.columns([3, 1])
+        with _c_m:
+            probability_model = st.segmented_control("Model", available_models, key="winning_probability_model_v28",
+                                                     label_visibility="collapsed") or available_models[0]
+        with _c_t:
+            prob_all = st.toggle("Show all 22", key="winning_probability_all_v28")
         probability_result = model_predictions[probability_model].sort_values("raw_win_score", ascending=False).reset_index(drop=True)
         st.caption(
             "These values are taken directly from each model's positive-class predict_proba output. "
             "They are not calibrated and may not sum to 100% across drivers."
         )
-        render_probability_chart(probability_result, probability_model, roster_asof, driver_lookup)
+        pa_bar_chart(probability_result, "raw_win_score", roster_asof, driver_lookup, prob_all, "Model win probability", "pa_prob_chart")
 
     with consensus_tab:
         st.caption(
             "Do the three models see the race the same way? Each row shows a model's predicted top three; "
-            "the chart compares relative scores for the leading drivers."
+            "the chart places every model's predicted position for the lead model's top 10 (a short grey bar = the models agree)."
         )
         render_consensus_table(consensus)
         st.plotly_chart(
-            build_consensus_chart(model_predictions, available_models),
+            build_consensus_dot_chart(model_predictions, available_models, roster_asof),
             use_container_width=True,
             config={"displayModeBar": False},
         )
 
     section_heading(
         "06",
-        "Starting Grid to Race Finish",
-        "The Sankey chart shows how each car is predicted to move; the right panel summarises the biggest movers.",
+        "Grid to finish",
+        "how each car is predicted to move from its grid slot · biggest movers on the right",
     )
     sankey_col, insights_col = st.columns([0.62, 0.38], gap="large")
     with sankey_col:
         flow_view = st.selectbox(
             "Drivers shown in flow chart",
-            ["All 22 drivers", "Top 15 predicted finishers", "Top 10 predicted finishers"],
+            ["Top 10 predicted finishers", "Top 15 predicted finishers", "All 22 drivers"],
             index=0,
             key="start_finish_flow_view_v28",
         )
@@ -2233,8 +2588,8 @@ if results_are_current:
 
     section_heading(
         "07",
-        "Download Prediction Results",
-        "Export the selected model's complete prediction output and scenario details.",
+        "Download results",
+        "export the selected model's full prediction and the scenario details as CSV",
     )
     export_model = st.selectbox(
         "Model to export",
