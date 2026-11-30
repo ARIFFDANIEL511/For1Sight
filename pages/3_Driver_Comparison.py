@@ -236,9 +236,13 @@ def is_actual_start(status: str) -> bool:
     return not any(term in text for term in ("did not start", "withdrew", "did not qualify", "did not prequalify"))
 
 
-def is_classified_finish(status: str) -> bool:
+def is_classified_finish(status: str, position_text: Any = None) -> bool:
+    """Official classification: Jolpica positionText is a number for every classified car (incl. 'Lapped');
+    R / D / W / N mean retired, disqualified, withdrawn, not classified. Status text is only a fallback."""
+    if position_text is not None and str(position_text).strip():
+        return str(position_text).strip().isdigit()
     text = (status or "").strip().lower()
-    return text == "finished" or bool(re.match(r"^\+\s*\d+\s+lap", text))
+    return text in ("finished", "lapped") or bool(re.match(r"^\+\s*\d+\s+laps?", text))
 
 
 def short_event_name(name: str) -> str:
@@ -485,7 +489,7 @@ def get_driver_records(races: list[dict], driver_id: str) -> pd.DataFrame:
             "points": safe_float(result.get("points")) or 0.0,
             "status": str(result.get("status") or ""),
             "actual_start": is_actual_start(str(result.get("status") or "")),
-            "classified_finish": is_classified_finish(str(result.get("status") or "")),
+            "classified_finish": is_classified_finish(str(result.get("status") or ""), result.get("positionText")),
             "constructor": constructor.get("name", ""),
         })
     df = pd.DataFrame(rows)
@@ -1236,12 +1240,620 @@ def render_circuit_performance_tab(
 
 
 # -----------------------------------------------------------------------------
+# Season Head-to-Head (redesign in the Historical Performance / team page style)
+# -----------------------------------------------------------------------------
+DC_PAIR_H = 400
+DC_SURFACE = "#0F131B"
+DC_GREEN, DC_RED = "#2ECC71", "#F05A67"
+
+DC_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,700;0,800;0,900;1,800;1,900&display=swap');
+.dc-hero{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:16px 22px;margin-bottom:18px;border:1px solid #273245;
+  border-left:5px solid #E10600;border-radius:16px;background:linear-gradient(110deg,rgba(225,6,0,.18),rgba(17,24,38,.95) 58%);}
+.dc-hero .k{color:#ff5a5a;font-size:.7rem;font-weight:900;letter-spacing:.2em;}
+.dc-hero h1{margin:.15rem 0 .1rem;padding:0;font-family:'Exo 2',sans-serif;font-size:2rem;font-weight:900;font-style:italic;color:#fff;text-transform:uppercase;line-height:1.05;}
+.dc-hero .s{color:#9AA8BA;font-size:.85rem;}
+.dc-sec{display:flex;align-items:center;gap:.7rem;margin:2.1rem 0 1rem;}
+.dc-sec::before{content:"";width:4px;height:26px;background:#E10600;border-radius:2px;}
+.dc-sec .ic{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:0 0 auto;
+  background:linear-gradient(135deg,rgba(225,6,0,.95),rgba(150,4,0,.95));box-shadow:0 3px 10px rgba(225,6,0,.3);}
+.dc-sec .ic svg{width:18px;height:18px;}
+.dc-sec h3{margin:0;padding:0;font-family:'Exo 2',sans-serif;font-size:1.3rem;font-weight:800;font-style:italic;color:#fff;text-transform:uppercase;letter-spacing:.05em;}
+.dc-sec small{color:#9AA8BA;font-size:.85rem;align-self:flex-end;padding-bottom:.2rem;}
+[class*="st-key-dccard_"]{background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:16px;padding:14px 16px 8px;gap:.55rem;}
+[class*="st-key-dccard_"] [data-testid="stPlotlyChart"]{background:transparent !important;border:none !important;border-radius:0 !important;}
+.dc-ct{display:flex;align-items:baseline;gap:.6rem;white-space:nowrap;overflow:hidden;height:22px;}
+.dc-ct b{font-size:.74rem;letter-spacing:.15em;text-transform:uppercase;color:#C9D3E1;font-weight:800;}
+.dc-ct span{font-size:.78rem;color:#7F8EA3;overflow:hidden;text-overflow:ellipsis;}
+.dc-match{display:grid;grid-template-columns:minmax(0,1fr) 64px minmax(0,1fr);gap:.6rem;align-items:center;}
+.dc-vs{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;margin:auto;font-family:'Exo 2',sans-serif;font-weight:900;
+  font-style:italic;font-size:1.2rem;color:#fff;background:linear-gradient(135deg,#E10600,#8f0400);box-shadow:0 0 0 4px rgba(225,6,0,.18),0 6px 18px rgba(0,0,0,.4);}
+.dc-drv{position:relative;display:flex;gap:1rem;align-items:flex-end;padding:.9rem 1.1rem 0;border-radius:16px;overflow:hidden;min-height:196px;
+  border:1px solid color-mix(in srgb,var(--dc) 45%,rgba(148,163,184,.18));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--dc) 28%,transparent),rgba(26,32,45,.95) 72%);}
+.dc-drv.b{flex-direction:row-reverse;text-align:right;background:linear-gradient(225deg,color-mix(in srgb,var(--dc) 28%,transparent),rgba(26,32,45,.95) 72%);}
+.dc-drv .num{position:absolute;top:.2rem;font-family:'Exo 2',sans-serif;font-size:4rem;font-weight:900;font-style:italic;color:rgba(255,255,255,.07);right:1rem;}
+.dc-drv.b .num{right:auto;left:1rem;}
+.dc-drv img.face{height:180px;width:auto;object-fit:contain;flex:0 0 auto;}
+.dc-drv .info{flex:1;min-width:0;padding-bottom:.85rem;}
+.dc-drv .slot{display:inline-block;padding:.1rem .55rem;border-radius:20px;font-size:.6rem;font-weight:900;letter-spacing:.16em;color:#fff;background:var(--dc);}
+.dc-drv .first{color:#cfd8e6;font-size:.88rem;margin-top:.35rem;}
+.dc-drv .last{font-family:'Exo 2',sans-serif;font-size:1.55rem;font-weight:900;color:#fff;text-transform:uppercase;line-height:1.05;}
+.dc-drv .team{display:flex;align-items:center;gap:.4rem;color:#AEBACE;font-size:.82rem;margin:.15rem 0 .45rem;}
+.dc-drv.b .team{justify-content:flex-end;}
+.dc-drv .team img{height:18px;max-width:54px;object-fit:contain;filter:drop-shadow(0 0 4px rgba(255,255,255,.25));}
+.dc-rate{display:flex;align-items:center;gap:.5rem;margin:.1rem 0 .5rem;}
+.dc-drv.b .dc-rate{flex-direction:row-reverse;}
+.dc-rate small{font-size:.58rem;letter-spacing:.14em;color:#9fb0c6;font-weight:900;}
+.dc-rate b{font-family:'Exo 2',sans-serif;color:var(--dc);font-size:1.05rem;filter:brightness(1.3);}
+.dc-rate i{flex:1;height:6px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;display:flex;}
+.dc-drv.b .dc-rate i{justify-content:flex-end;}
+.dc-rate i s{display:block;height:100%;background:var(--dc);border-radius:4px;}
+.dc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;}
+.dc-stats div{background:rgba(0,0,0,.25);border-radius:8px;padding:.3rem .45rem;}
+.dc-stats small{display:block;font-size:.56rem;letter-spacing:.12em;text-transform:uppercase;color:#8EA0B5;font-weight:800;}
+.dc-stats b{font-family:'Exo 2',sans-serif;color:#fff;font-size:1.02rem;}
+.dc-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem;}
+.dc-card{background:rgba(26,32,45,.92);border:1px solid rgba(148,163,184,.18);border-top:3px solid #E10600;border-radius:14px;padding:.8rem .95rem;}
+.dc-card .h{display:flex;align-items:center;gap:.5rem;}
+.dc-card .h span.i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(225,6,0,.15);}
+.dc-card .h b{font-size:.64rem;letter-spacing:.13em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.dc-card .v{display:flex;justify-content:space-between;align-items:baseline;margin:.45rem 0 .3rem;}
+.dc-card .v strong{font-family:'Exo 2',sans-serif;font-size:1.65rem;font-weight:900;line-height:1;}
+.dc-card .v em{font-style:normal;color:#6F7F94;font-size:.66rem;font-weight:800;letter-spacing:.12em;}
+.dc-card .bar{display:flex;height:6px;border-radius:4px;overflow:hidden;gap:2px;background:rgba(255,255,255,.06);}
+.dc-card .bar i{display:block;height:100%;}
+.dc-card .f{color:#8EA0B5;font-size:.72rem;margin-top:.4rem;}
+.dc-card .f b{color:#E6ECF5;}
+.dc-legend{display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 0;}
+.dc-legend span{display:inline-flex;align-items:center;gap:.45rem;padding:.25rem .7rem;border-radius:999px;border:1px solid rgba(148,163,184,.2);
+  background:rgba(255,255,255,.04);font-size:.8rem;color:#DDE4EE;font-weight:700;}
+.dc-legend i{display:inline-block;width:22px;height:4px;border-radius:2px;}
+.dc-kpis{display:grid;gap:.7rem;margin:0 0 1.1rem;}
+.dc-kpi{background:rgba(26,32,45,.92);border:1px solid rgba(148,163,184,.18);border-left:4px solid var(--ac);border-radius:12px;padding:.65rem .9rem;}
+.dc-kpi small{display:block;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.dc-kpi b{display:block;font-family:'Exo 2',sans-serif;font-size:1.45rem;font-weight:900;color:#fff;line-height:1.15;margin:.15rem 0 .1rem;}
+.dc-kpi span{font-size:.74rem;color:#8EA0B5;line-height:1.35;}
+.dc-kpi span b{display:inline;font-family:inherit;font-size:inherit;color:#E6ECF5;font-weight:800;margin:0;}
+.dc-grid{overflow-x:auto;margin-top:.3rem;}
+.dc-grid table{border-collapse:separate;border-spacing:3px;width:100%;font-size:.74rem;}
+.dc-grid th{color:#8EA0B5;font-weight:800;font-size:.62rem;letter-spacing:.06em;text-align:center;padding:.1rem 0;}
+.dc-grid td{text-align:center;height:28px;min-width:28px;border-radius:6px;font-weight:800;color:#fff;background:rgba(255,255,255,.035);}
+.dc-grid td.lbl{text-align:left;background:none;white-space:nowrap;padding-right:.4rem;min-width:52px;}
+.dc-grid td.lbl b{display:inline-block;border-left:3px solid var(--dc);padding-left:.4rem;}
+.dc-grid td.win{background:#F5C542;color:#1A1300;}.dc-grid td.pod{background:#BFC8D4;color:#11151D;}.dc-grid td.p3{background:#D08A52;color:#1A0F05;}
+.dc-grid td.pts{background:rgba(46,204,113,.42);}.dc-grid td.nopts{background:rgba(148,163,184,.16);color:#C9D3E1;}
+.dc-grid td.dnf{background:rgba(240,90,103,.32);color:#FFB3B9;}.dc-grid td.abs{background:none;color:#4A5566;}
+.dc-glegend{display:flex;flex-wrap:wrap;gap:.8rem;margin:.45rem 0 .2rem;font-size:.72rem;color:#9AA8BA;}
+.dc-glegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:.3rem;vertical-align:-2px;}
+@media (max-width:1100px){.dc-kpis{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}.dc-cards{grid-template-columns:repeat(2,minmax(0,1fr));}.dc-match{grid-template-columns:1fr;}.dc-vs{display:none;}}
+</style>
+"""
+
+_DC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</svg>'
+DC_ICONS = {
+    "duel": '<path d="M4 4l9 9M20 4l-9 9M8 16l-3 3M16 16l3 3M6.5 14.5l3 3M17.5 14.5l-3 3"/>',
+    "flag": '<path d="M5 21V4"/><path d="M5 4h13v9H5"/><path d="M9.3 4v9M13.6 4v9M5 8.5h13"/>',
+    "radar": '<path d="M12 3l8.5 6.2-3.2 10H6.7l-3.2-10z"/><path d="M12 8l3.8 2.8-1.4 4.4H9.6l-1.4-4.4z"/>',
+    "trend": '<path d="M3 17l5-5 4 3 8-8"/><path d="M3 21h18"/>',
+    "points": '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+    "users": '<circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9" r="2.6"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M14.5 14.6c3.3-.6 6.5 1.6 6.5 5.4"/>',
+}
+DC_RACE_CODES = {"miami": "MIA", "las vegas": "LVG", "emilia": "EMI", "united states": "USA", "mexico": "MEX", "são paulo": "BRA",
+                 "sao paulo": "BRA", "barcelona": "BAR", "madrid": "MAD", "spanish": "ESP"}
+
+
+def dc_section(title: str, subtitle: str, icon: str) -> None:
+    st.markdown(f'<div class="dc-sec"><span class="ic">{_DC_SVG.format(DC_ICONS[icon])}</span><h3>{html.escape(title)}</h3>'
+                f'<small>{html.escape(subtitle)}</small></div>', unsafe_allow_html=True)
+
+
+def dc_card_title(title: str, sub: str = "") -> None:
+    st.markdown(f'<div class="dc-ct"><b>{html.escape(title)}</b><span>{html.escape(sub)}</span></div>', unsafe_allow_html=True)
+
+
+def dc_race_code(race: dict) -> str:
+    name = str(race.get("raceName", "")).lower()
+    for key, code in DC_RACE_CODES.items():
+        if key in name:
+            return code
+    country = ((race.get("Circuit") or {}).get("Location") or {}).get("country", "")
+    return F.country_code(country) if country else f"R{race.get('round')}"
+
+
+def dc_style(fig: go.Figure, height: int, legend: bool = False) -> go.Figure:
+    fig.update_layout(
+        template="plotly_dark", height=height, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=13), margin=dict(l=8, r=10, t=12, b=8),
+        hovermode="closest", showlegend=legend,
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, bgcolor="rgba(0,0,0,0)", font=dict(size=12)),
+        hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(family="Titillium Web, sans-serif", color="#EEF2F8", size=13)))
+    fig.update_xaxes(gridcolor="rgba(148,163,184,.08)", zeroline=False, linecolor="rgba(148,163,184,.25)", tickfont=dict(size=12))
+    fig.update_yaxes(gridcolor="rgba(148,163,184,.08)", zeroline=False, linecolor="rgba(148,163,184,.25)", tickfont=dict(size=12))
+    return fig
+
+
+def dc_lap_seconds(value: Any) -> float | None:
+    text = str(value or "").strip()
+    if not text or text.lower() in ("nan", "none"):
+        return None
+    try:
+        if ":" in text:
+            m, sec = text.split(":", 1)
+            return int(m) * 60 + float(sec)
+        return float(text)
+    except ValueError:
+        return None
+
+
+def dc_kpis(items: list[tuple[str, str, str, str]]) -> None:
+    """Row of takeaway cards: (label, value, explanation html, accent colour)."""
+    cards = "".join(f'<div class="dc-kpi" style="--ac:{c}"><small>{html.escape(l)}</small><b>{html.escape(v)}</b><span>{sub}</span></div>'
+                    for l, v, sub, c in items)
+    st.markdown(f'<div class="dc-kpis" style="grid-template-columns:repeat({len(items)},minmax(0,1fr))">{cards}</div>', unsafe_allow_html=True)
+
+
+def dc_results_grid(race_meta: list[dict], labels: dict, rows) -> str:
+    head = "".join(f'<th title="{html.escape(r.get("raceName", ""), quote=True)}">{html.escape(labels.get(safe_int(r["round"]), ""))}</th>' for r in race_meta)
+    body = []
+    for code, df, color in rows:
+        d = df.set_index("round") if not df.empty else pd.DataFrame()
+        cells = []
+        for r in race_meta:
+            rnd = safe_int(r["round"])
+            if d.empty or rnd not in d.index:
+                cells.append('<td class="abs">·</td>')
+                continue
+            x = d.loc[rnd]
+            tip = html.escape(f"{x['event']}: grid P{x['grid'] or 'L'}, " + (f"finished P{int(x['position'])}" if x["classified_finish"] else f"did not finish ({x['status']})")
+                              + f" · {x['points']:g} pts", quote=True)
+            if not x["classified_finish"]:
+                cells.append(f'<td class="dnf" title="{tip}">✕</td>')
+                continue
+            p = int(x["position"])
+            cls = "win" if p == 1 else "pod" if p == 2 else "p3" if p == 3 else "pts" if x["points"] > 0 else "nopts"
+            cells.append(f'<td class="{cls}" title="{tip}">{p}</td>')
+        body.append(f'<tr><td class="lbl"><b style="--dc:{color}">{html.escape(code)}</b></td>{"".join(cells)}</tr>')
+    return (f'<div class="dc-grid"><table><tr><th></th>{head}</tr>{"".join(body)}</table><div class="dc-glegend">'
+            '<span><i style="background:#F5C542"></i>Win</span><span><i style="background:#BFC8D4"></i>P2</span><span><i style="background:#D08A52"></i>P3</span>'
+            '<span><i style="background:rgba(46,204,113,.42)"></i>Points</span><span><i style="background:rgba(148,163,184,.16)"></i>No points</span>'
+            '<span><i style="background:rgba(240,90,103,.32)"></i>✕ Did not finish</span><span>· hover a cell for details</span></div></div>')
+
+
+def dc_show(fig: go.Figure, key: str) -> None:
+    st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False, "displayModeBar": "hover"})
+
+
+def dc_profile_html(driver: dict, slot: str, accent: str, variant: str, stats: dict, season: int) -> str:
+    name_first, name_last = driver["first_name"], driver["last_name"]
+    portrait = (F.get_local_image_base64(ROOT / F.clean_driver_filename(name_first, name_last, season))
+                or driver.get("headshot_url") or F.DEFAULT_HEADSHOT)
+    logo = F.image_uri(F.team_logo_file(driver.get("team_name", "")), 120)
+    starts = stats["starts"]
+    rate = (stats["podiums"] / starts * 100) if starts else 0.0
+    wdc = f"P{stats['wdc']}" if stats["wdc"] is not None else "—"
+    metrics = [("WDC", wdc), ("Points", points_display(stats["points"])), ("Wins", stats["wins"]), ("Podiums", stats["podiums"])]
+    cells = "".join(f"<div><small>{k}</small><b>{v}</b></div>" for k, v in metrics)
+    logo_html = f'<img src="{html.escape(logo, quote=True)}" alt="">' if logo else ""
+    return (f'<div class="dc-drv {variant}" style="--dc:{accent}"><span class="num">{html.escape(str(driver.get("driver_number") or ""))}</span>'
+            f'<img class="face" src="{html.escape(portrait, quote=True)}" alt=""><div class="info"><span class="slot">{slot}</span>'
+            f'<div class="first">{html.escape(name_first)}</div><div class="last">{html.escape(name_last)}</div>'
+            f'<div class="team">{logo_html}{html.escape(F.team_short_name(driver.get("team_name", "")))}</div>'
+            f'<div class="dc-rate"><small>PODIUM RATE</small><b>{rate:.1f}%</b><i><s style="width:{min(rate, 100):.1f}%"></s></i></div>'
+            f'<div class="dc-stats">{cells}</div></div></div>')
+
+
+def dc_h2h_card(title: str, icon: str, va: str, vb: str, ca: str, cb: str, foot: str, share_a: float | None) -> str:
+    bar = ""
+    if share_a is not None:
+        pct = max(0.0, min(100.0, share_a * 100))
+        bar = f'<div class="bar"><i style="width:{pct:.1f}%;background:{ca}"></i><i style="width:{100 - pct:.1f}%;background:{cb}"></i></div>'
+    return (f'<div class="dc-card"><div class="h"><span class="i">{icon_svg(icon, "#FF5A5A", 15)}</span><b>{html.escape(title)}</b></div>'
+            f'<div class="v"><strong style="color:{ca}">{html.escape(va)}</strong><em>VS</em><strong style="color:{cb}">{html.escape(vb)}</strong></div>'
+            f'{bar}<div class="f">{foot}</div></div>')
+
+
+def dc_cumulative_points(season: int, races: list[dict], driver: dict, records: pd.DataFrame) -> pd.DataFrame:
+    """Grand Prix + sprint points accumulated round by round (matches the official championship total)."""
+    rounds = sorted({safe_int(r.get("round")) for r in races if safe_int(r.get("round")) is not None})
+    gp = records.set_index("round")["points"].to_dict() if not records.empty else {}
+    sprint = defaultdict(float)
+    for row in F.load_sprint_points(season) or []:
+        if str(row.get("driver", "")).casefold() == driver["last_name"].casefold():
+            sprint[safe_int(row.get("round"))] += float(row.get("points") or 0)
+    out = pd.DataFrame({"round": rounds})
+    out["gp"] = out["round"].map(lambda r: float(gp.get(r, 0) or 0))
+    out["sprint"] = out["round"].map(lambda r: sprint.get(r, 0.0))
+    out["cumulative"] = (out["gp"] + out["sprint"]).cumsum()
+    return out
+
+
+def render_season_h2h(season, races, all_drivers, driver_a, driver_b, records_by_id, qframes, qualifying_races,
+                      summary_a, summary_b, color_a, color_b, same_team):
+    st.markdown(DC_CSS, unsafe_allow_html=True)
+    full_a = f"{driver_a['first_name']} {driver_a['last_name']}"
+    full_b = f"{driver_b['first_name']} {driver_b['last_name']}"
+    code_a, code_b = str(driver_a.get("name_acronym") or "A"), str(driver_b.get("name_acronym") or "B")
+    dash_b = "dash" if same_team else "solid"
+
+    # ---- 1. the match-up ---------------------------------------------------
+    dc_section("The match-up", f"{season} season · official standings and results", "users")
+    st.markdown(f'<div class="dc-match">{dc_profile_html(driver_a, "DRIVER A", color_a, "a", summary_a, season)}<div class="dc-vs">VS</div>'
+                f'{dc_profile_html(driver_b, "DRIVER B", color_b, "b", summary_b, season)}</div>', unsafe_allow_html=True)
+
+    # ---- 2. head-to-head counts -----------------------------------------------
+    max_field_size = max(max((len(r.get("Results", [])) for r in races), default=20), 2)
+    indices = build_season_indices(all_drivers, records_by_id, qframes, max_field_size)
+    indices_a, indices_b = indices.get(driver_a["driver_id"], {}), indices.get(driver_b["driver_id"], {})
+    results_lookup = result_lookup(races)
+    qual_lookup = qualifying_lookup(qualifying_races)
+    common_rounds = sorted({rnd for rnd, key in results_lookup if key == driver_a["driver_id"]}
+                           & {rnd for rnd, key in results_lookup if key == driver_b["driver_id"]})
+    race_ahead = race_behind = race_ties = race_compared = 0
+    for rnd in common_rounds:
+        pa = numeric_race_position(results_lookup.get((rnd, driver_a["driver_id"]), {}))
+        pb = numeric_race_position(results_lookup.get((rnd, driver_b["driver_id"]), {}))
+        if pa is None or pb is None:
+            continue
+        race_compared += 1
+        race_ahead += pa < pb
+        race_behind += pb < pa
+        race_ties += pa == pb
+    common_q = sorted({rnd for rnd, key in qual_lookup if key == driver_a["driver_id"]}
+                      & {rnd for rnd, key in qual_lookup if key == driver_b["driver_id"]})
+    qual_ahead = qual_behind = qual_ties = qual_compared = 0
+    for rnd in common_q:
+        qa = safe_int(qual_lookup[(rnd, driver_a["driver_id"])].get("position"))
+        qb = safe_int(qual_lookup[(rnd, driver_b["driver_id"])].get("position"))
+        if qa is None or qb is None:
+            continue
+        qual_compared += 1
+        qual_ahead += qa < qb
+        qual_behind += qb < qa
+        qual_ties += qa == qb
+
+    def _share(a: float, b: float) -> float | None:
+        return a / (a + b) if (a + b) > 0 else None
+
+    points_gap = summary_a["points"] - summary_b["points"]
+    podium_gap = summary_a["podiums"] - summary_b["podiums"]
+    lead_pts = code_a if points_gap > 0 else code_b
+    lead_pod = code_a if podium_gap > 0 else code_b
+    cards = [
+        dc_h2h_card("Race head-to-head", "flag", str(race_ahead), str(race_behind), color_a, color_b,
+                    f"<b>{race_compared}</b> comparable races · {race_ties} ties", _share(race_ahead, race_behind)),
+        dc_h2h_card("Qualifying head-to-head", "qualifying", str(qual_ahead), str(qual_behind), color_a, color_b,
+                    f"<b>{qual_compared}</b> shared sessions · {qual_ties} ties", _share(qual_ahead, qual_behind)),
+        dc_h2h_card("Championship points", "points", points_display(summary_a["points"]), points_display(summary_b["points"]),
+                    color_a, color_b, (f"<b>{html.escape(lead_pts)}</b> ahead by <b>{abs(points_gap):,.0f}</b> pts" if points_gap else "Level on points"),
+                    _share(summary_a["points"], summary_b["points"])),
+        dc_h2h_card("Podiums", "medal", str(summary_a["podiums"]), str(summary_b["podiums"]), color_a, color_b,
+                    (f"<b>{html.escape(lead_pod)}</b> +{abs(podium_gap)} podium{'s' if abs(podium_gap) != 1 else ''}" if podium_gap else "Same number of podiums"),
+                    _share(summary_a["podiums"], summary_b["podiums"])),
+    ]
+    dc_section("Head-to-head", "who finished and qualified ahead when both took part", "duel")
+    st.markdown(f'<div class="dc-cards">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+    # ---- 3. performance indices ------------------------------------------------------
+    cats = list(indices_a.keys())
+    gaps = []
+    for k in cats:
+        va, vb = indices_a.get(k), indices_b.get(k)
+        if va is not None and vb is not None and pd.notna(va) and pd.notna(vb):
+            gaps.append((k, float(va) - float(vb)))
+    won_a = sum(1 for _, g in gaps if g > 0.5)
+    won_b = sum(1 for _, g in gaps if g < -0.5)
+    edge_a = max(gaps, key=lambda kv: kv[1]) if gaps else None
+    edge_b = min(gaps, key=lambda kv: kv[1]) if gaps else None
+    lead_code, lead_c = (code_a, color_a) if won_a >= won_b else (code_b, color_b)
+    dc_section("Performance indices", "0–100 season-relative scores · method in the notes at the bottom", "radar")
+    dc_kpis([
+        ("Indices won", f"{code_a} {won_a} · {code_b} {won_b}", f"<b>{html.escape(lead_code)}</b> leads on more of the six indices"
+         if won_a != won_b else "Level across the six indices", lead_c if won_a != won_b else "#8EA0B5"),
+        (f"Biggest edge · {code_a}", f"+{edge_a[1]:.0f}" if edge_a and edge_a[1] > 0.5 else "—",
+         f"in <b>{html.escape(edge_a[0])}</b>" if edge_a and edge_a[1] > 0.5 else f"{html.escape(code_a)} leads no index", color_a),
+        (f"Biggest edge · {code_b}", f"+{-edge_b[1]:.0f}" if edge_b and edge_b[1] < -0.5 else "—",
+         f"in <b>{html.escape(edge_b[0])}</b>" if edge_b and edge_b[1] < -0.5 else f"{html.escape(code_b)} leads no index", color_b),
+    ])
+    c_radar, c_gap = st.columns(2, gap="medium")
+    with c_radar:
+        with st.container(key="dccard_radar"):
+            dc_card_title("Performance radar", f"{code_a} solid · {code_b} dashed")
+            radar = make_radar(indices_a, indices_b, full_a, full_b, color_a, color_b)
+            radar.update_layout(height=DC_PAIR_H, font=dict(size=12), margin=dict(l=70, r=70, t=24, b=24),
+                                hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8", size=13)))
+            radar.update_polars(angularaxis=dict(tickfont=dict(size=12, color="#DCE3ED")), radialaxis=dict(tickfont=dict(size=10)))
+            dc_show(radar, "dc_radar")
+    with c_gap:
+        with st.container(key="dccard_gap"):
+            dc_card_title("Index gap", f"bar points to whoever is stronger · length = size of the gap")
+            if gaps:
+                lim = max(10.0, max(abs(g) for _, g in gaps) * 1.3)
+                fig = go.Figure(go.Bar(
+                    y=[k for k, _ in gaps], x=[g for _, g in gaps], orientation="h",
+                    marker=dict(color=[color_a if g > 0 else color_b for _, g in gaps], line=dict(width=1, color=DC_SURFACE)),
+                    text=[f"+{abs(g):.0f} {code_a if g > 0 else code_b}" if abs(g) >= 0.5 else "level" for _, g in gaps],
+                    textposition="outside", textfont=dict(size=12, color="#EEF2F8"), cliponaxis=False,
+                    customdata=[[indices_a.get(k), indices_b.get(k)] for k, _ in gaps],
+                    hovertemplate="<b>%{y}</b><br>" + html.escape(code_a) + " %{customdata[0]:.0f} · " + html.escape(code_b)
+                                  + " %{customdata[1]:.0f}<extra></extra>", showlegend=False))
+                fig.add_vline(x=0, line=dict(color="rgba(238,242,248,.45)", width=1.5))
+                fig.add_annotation(x=0.99, xref="paper", y=1.02, yref="paper", text=f"{html.escape(code_a)} stronger ▶", xanchor="right",
+                                   yanchor="bottom", showarrow=False, font=dict(size=12, color=color_a))
+                fig.add_annotation(x=0.01, xref="paper", y=1.02, yref="paper", text=f"◀ {html.escape(code_b)} stronger", xanchor="left",
+                                   yanchor="bottom", showarrow=False, font=dict(size=12, color=color_b))
+                dc_style(fig, DC_PAIR_H)
+                fig.update_layout(margin=dict(l=8, r=16, t=30, b=8), bargap=0.38)
+                fig.update_xaxes(range=[-lim, lim], title="Index points", zeroline=False)
+                fig.update_yaxes(autorange="reversed", showgrid=False)
+                dc_show(fig, "dc_index_gap")
+
+    # ---- 4. race by race --------------------------------------------------------------
+    race_meta = [r for r in races if safe_int(r.get("round")) is not None]
+    labels = {safe_int(r["round"]): dc_race_code(r) for r in race_meta}
+    order = [labels[k] for k in sorted(labels)]
+    df_a, df_b = records_by_id[driver_a["driver_id"]], records_by_id[driver_b["driver_id"]]
+    A = df_a.set_index("round") if not df_a.empty else pd.DataFrame()
+    B = df_b.set_index("round") if not df_b.empty else pd.DataFrame()
+    shared = sorted(set(A.index) & set(B.index)) if not A.empty and not B.empty else []
+    ahead_seq = []  # (round, 'A'/'B'/None) by official classification order
+    for rnd in shared:
+        pa, pb = A.loc[rnd, "position"], B.loc[rnd, "position"]
+        ahead_seq.append((rnd, None if pd.isna(pa) or pd.isna(pb) or pa == pb else ("A" if pa < pb else "B")))
+
+    def longest_streak(tag):
+        best, cur, start, best_span = 0, 0, None, (None, None)
+        for rnd, who in ahead_seq:
+            if who == tag:
+                cur += 1
+                start = rnd if cur == 1 else start
+                if cur > best:
+                    best, best_span = cur, (start, rnd)
+            else:
+                cur = 0
+        return best, best_span
+
+    sa, span_a = longest_streak("A")
+    sb, span_b = longest_streak("B")
+    s_who, s_len, s_span, s_col = (code_a, sa, span_a, color_a) if sa >= sb else (code_b, sb, span_b, color_b)
+    margins = []
+    for rnd in shared:
+        if A.loc[rnd, "classified_finish"] and B.loc[rnd, "classified_finish"]:
+            margins.append((rnd, float(B.loc[rnd, "position"] - A.loc[rnd, "position"])))
+    big = max(margins, key=lambda kv: abs(kv[1])) if margins else None
+    fin_a = df_a[df_a["classified_finish"]]["position"] if not df_a.empty else pd.Series(dtype=float)
+    fin_b = df_b[df_b["classified_finish"]]["position"] if not df_b.empty else pd.Series(dtype=float)
+    dnf_a = int((~df_a["classified_finish"] & df_a["actual_start"]).sum()) if not df_a.empty else 0
+    dnf_b = int((~df_b["classified_finish"] & df_b["actual_start"]).sum()) if not df_b.empty else 0
+    dc_section("Race by race", "who finished ahead every Grand Prix, and by how much", "flag")
+    dc_kpis([
+        ("Longest streak ahead", f"{s_len} in a row" if s_len else "—",
+         f"<b>{html.escape(s_who)}</b> · {labels.get(s_span[0], '')}–{labels.get(s_span[1], '')}" if s_len else "no streaks", s_col),
+        ("Biggest margin", f"{abs(big[1]):.0f} places" if big and big[1] else "—",
+         f"<b>{html.escape(code_a if big[1] > 0 else code_b)}</b> ahead at {labels.get(big[0], '')}" if big and big[1] else "no shared finishes",
+         (color_a if big[1] > 0 else color_b) if big and big[1] else "#8EA0B5"),
+        ("Average finish", f"P{fin_a.mean():.1f} · P{fin_b.mean():.1f}" if len(fin_a) and len(fin_b) else "—",
+         f"{html.escape(code_a)} · {html.escape(code_b)} · classified finishes only", color_a if len(fin_a) and len(fin_b) and fin_a.mean() <= fin_b.mean() else color_b),
+        ("Retirements", f"{dnf_a} · {dnf_b}", f"{html.escape(code_a)} · {html.escape(code_b)} · starts that did not finish",
+         "#F05A67" if dnf_a + dnf_b else "#2ECC71"),
+    ])
+    floor = max_field_size + 2
+    with st.container(key="dccard_races"):
+        dc_card_title("Finishing positions", "each race: line in the colour of whoever finished ahead · ✕ = did not finish")
+        fig = go.Figure()
+        for rnd in shared:
+            ya = A.loc[rnd, "position"] if A.loc[rnd, "classified_finish"] else floor
+            yb = B.loc[rnd, "position"] if B.loc[rnd, "classified_finish"] else floor
+            who = dict(ahead_seq).get(rnd)
+            col = color_a if who == "A" else (color_b if who == "B" else "#5B6577")
+            fig.add_trace(go.Scatter(x=[labels[rnd]] * 2, y=[ya, yb], mode="lines", line=dict(color=col, width=4),
+                                     opacity=0.75, hoverinfo="skip", showlegend=False))
+        for df, name, code, color, marker in ((df_a, full_a, code_a, color_a, "circle"), (df_b, full_b, code_b, color_b, "diamond")):
+            if df.empty:
+                continue
+            fin = df[df["classified_finish"] & df["position"].notna()]
+            fig.add_trace(go.Scatter(
+                x=[labels.get(r) for r in fin["round"]], y=fin["position"], mode="markers", name=name,
+                marker=dict(color=color, size=12, symbol=marker, line=dict(color=DC_SURFACE, width=2)),
+                customdata=fin[["event", "status", "grid", "points"]].to_numpy(),
+                hovertemplate="<b>%{customdata[0]}</b><br>" + html.escape(code) + " P%{y} · grid P%{customdata[2]} · %{customdata[3]} pts<extra></extra>"))
+            out = df[~df["classified_finish"] & df["actual_start"]]
+            if not out.empty:
+                fig.add_trace(go.Scatter(
+                    x=[labels.get(r) for r in out["round"]], y=[floor] * len(out), mode="markers", showlegend=False,
+                    marker=dict(symbol="x", size=14, color=color, line=dict(width=1.5, color="#FFFFFF")),
+                    customdata=out[["event", "status"]].to_numpy(),
+                    hovertemplate="<b>%{customdata[0]}</b><br>" + html.escape(code) + " did not finish: %{customdata[1]}<extra></extra>"))
+        dc_style(fig, 380, legend=True)
+        fig.update_layout(margin=dict(l=8, r=10, t=34, b=8))
+        ticks = [1, 3, 5, 10, 15, 20, floor]
+        fig.update_yaxes(autorange=False, range=[floor + 0.8, 0.4], tickmode="array", tickvals=ticks,
+                         ticktext=[f"P{t}" for t in ticks[:-1]] + ["DNF"], title=None)
+        fig.update_xaxes(categoryorder="array", categoryarray=order, tickangle=0, tickfont=dict(size=11))
+        dc_show(fig, "dc_race_by_race")
+        st.markdown(dc_results_grid(race_meta, labels, ((code_a, df_a, color_a), (code_b, df_b, color_b))), unsafe_allow_html=True)
+
+    # ---- 5. championship battle -----------------------------------------------------------
+    cum_a = dc_cumulative_points(season, races, driver_a, df_a)
+    cum_b = dc_cumulative_points(season, races, driver_b, df_b)
+    gap = (cum_a["cumulative"] - cum_b["cumulative"]).to_numpy()
+    rounds_cum = cum_a["round"].tolist()
+    final_gap = float(gap[-1]) if len(gap) else 0.0
+    i_max = int(np.argmax(np.abs(gap))) if len(gap) else 0
+    sign = np.sign(gap)
+    leaders = [s for s in sign if s != 0]
+    lead_changes = sum(1 for x, y in zip(leaders, leaders[1:]) if x != y)
+    n_rounds = max(len(rounds_cum), 1)
+    dc_section("Championship battle", "points built up over the season and how the gap between them moved", "points")
+    dc_kpis([
+        ("Final gap", f"{abs(final_gap):g} pts" if final_gap else "Level",
+         f"<b>{html.escape(code_a if final_gap > 0 else code_b)}</b> ahead after round {rounds_cum[-1]}" if final_gap and rounds_cum else "level on points",
+         color_a if final_gap > 0 else color_b if final_gap < 0 else "#8EA0B5"),
+        ("Largest lead", f"{abs(gap[i_max]):g} pts" if len(gap) and gap[i_max] else "—",
+         f"<b>{html.escape(code_a if gap[i_max] > 0 else code_b)}</b> after {labels.get(rounds_cum[i_max], '')}" if len(gap) and gap[i_max] else "never apart",
+         (color_a if gap[i_max] > 0 else color_b) if len(gap) and gap[i_max] else "#8EA0B5"),
+        ("Lead changes", f"{lead_changes}", "times the points lead swapped between them", "#55B8F2"),
+        ("Points per race weekend", f"{cum_a['cumulative'].iloc[-1] / max(len(df_a), 1):.1f} · {cum_b['cumulative'].iloc[-1] / max(len(df_b), 1):.1f}" if len(cum_a) else "—",
+         f"{html.escape(code_a)} · {html.escape(code_b)} · per weekend each driver raced ({len(df_a)} · {len(df_b)})",
+         color_a if cum_a['cumulative'].iloc[-1] / max(len(df_a), 1) >= cum_b['cumulative'].iloc[-1] / max(len(df_b), 1) else color_b),
+    ])
+    c_cum, c_gap2 = st.columns(2, gap="medium")
+    with c_cum:
+        with st.container(key="dccard_cum"):
+            dc_card_title("Cumulative points", "Grand Prix + sprint · ends on the official total")
+            fig = go.Figure()
+            for cum, name, code, color, dash, marker in ((cum_a, full_a, code_a, color_a, "solid", "circle"), (cum_b, full_b, code_b, color_b, dash_b, "diamond")):
+                fig.add_trace(go.Scatter(x=[labels.get(r) for r in cum["round"]], y=cum["cumulative"], mode="lines+markers", name=name,
+                                         line=dict(color=color, width=3, dash=dash), marker=dict(color=color, size=6, symbol=marker),
+                                         customdata=(cum["gp"] + cum["sprint"]).to_numpy(),
+                                         hovertemplate="%{x}: <b>%{y:g}</b> pts (+%{customdata:g})<extra>" + html.escape(code) + "</extra>"))
+                end_a, end_b = cum_a["cumulative"].iloc[-1], cum_b["cumulative"].iloc[-1]
+                me_end, other_end = (end_a, end_b) if code == code_a else (end_b, end_a)
+                close = abs(end_a - end_b) < max(end_a, end_b, 1) * 0.07
+                shift = (10 if me_end >= other_end else -10) if close else 0
+                fig.add_annotation(x=labels.get(cum["round"].iloc[-1]), y=me_end, text=f"<b>{me_end:g}</b>", xanchor="left", xshift=8,
+                                   yshift=shift, showarrow=False, font=dict(size=13, color=color))
+            dc_style(fig, DC_PAIR_H, legend=True)
+            fig.update_layout(margin=dict(l=8, r=44, t=34, b=8))
+            fig.update_xaxes(categoryorder="array", categoryarray=order, tickangle=-55, tickfont=dict(size=10.5))
+            fig.update_yaxes(title="Points", rangemode="tozero")
+            dc_show(fig, "dc_cum_points")
+    with c_gap2:
+        with st.container(key="dccard_ptsgap"):
+            dc_card_title("Points gap", f"above zero = {code_a} ahead · below zero = {code_b} ahead")
+            x = [labels.get(r) for r in rounds_cum]
+            fig = go.Figure()
+            fig.add_trace(go.Scatter(x=x, y=np.maximum(gap, 0), mode="lines", line=dict(color=color_a, width=0), fill="tozeroy",
+                                     fillcolor=rgba(color_a, .45), hoverinfo="skip", showlegend=False))
+            fig.add_trace(go.Scatter(x=x, y=np.minimum(gap, 0), mode="lines", line=dict(color=color_b, width=0), fill="tozeroy",
+                                     fillcolor=rgba(color_b, .45), hoverinfo="skip", showlegend=False))
+            fig.add_trace(go.Scatter(x=x, y=gap, mode="lines+markers", line=dict(color="#EEF2F8", width=2),
+                                     marker=dict(size=6, color=["#EEF2F8" if g == 0 else (color_a if g > 0 else color_b) for g in gap]),
+                                     customdata=[[code_a if g > 0 else code_b, abs(g)] for g in gap],
+                                     hovertemplate="After %{x}: <b>%{customdata[0]}</b> ahead by %{customdata[1]:g} pts<extra></extra>", showlegend=False))
+            fig.add_hline(y=0, line=dict(color="rgba(238,242,248,.45)", width=1))
+            if len(gap) and gap[i_max]:
+                fig.add_annotation(x=x[i_max], y=gap[i_max], text=f"max {abs(gap[i_max]):g}", showarrow=True, arrowhead=0, ay=-26 if gap[i_max] > 0 else 26,
+                                   ax=0, font=dict(size=11, color="#EEF2F8"), arrowcolor="rgba(238,242,248,.6)")
+            dc_style(fig, DC_PAIR_H)
+            lim = max(abs(gap).max() * 1.35, 10) if len(gap) else 10
+            fig.update_yaxes(title="Points gap", range=[-lim, lim])
+            fig.update_xaxes(categoryorder="array", categoryarray=order, tickangle=-55, tickfont=dict(size=10.5))
+            dc_show(fig, "dc_points_gap")
+
+    # ---- 6. saturday vs sunday ---------------------------------------------------------------
+    qa_df, qb_df = qframes[driver_a["driver_id"]], qframes[driver_b["driver_id"]]
+    q_gaps = []
+    if not qa_df.empty and not qb_df.empty:
+        QA, QB = qa_df.set_index("round"), qb_df.set_index("round")
+        for rnd in sorted(set(QA.index) & set(QB.index)):
+            for col in ("q3", "q2", "q1"):
+                ta, tb = dc_lap_seconds(QA.loc[rnd, col]), dc_lap_seconds(QB.loc[rnd, col])
+                if ta is not None and tb is not None:
+                    q_gaps.append((rnd, tb - ta, col.upper()))
+                    break
+    med = float(np.median([g for _, g, _ in q_gaps])) if q_gaps else None
+    q3_a = int(qa_df["q3"].map(lambda v: dc_lap_seconds(v) is not None).sum()) if not qa_df.empty else 0
+    q3_b = int(qb_df["q3"].map(lambda v: dc_lap_seconds(v) is not None).sum()) if not qb_df.empty else 0
+
+    def gains(df):
+        if df.empty:
+            return pd.DataFrame(columns=["round", "gain"])
+        v = df[(df["grid"] > 0) & df["classified_finish"] & df["position"].notna()].copy()
+        v["gain"] = v["grid"] - v["position"]
+        return v
+
+    ga, gb = gains(df_a), gains(df_b)
+    best = None
+    for g, code, color in ((ga, code_a, color_a), (gb, code_b, color_b)):
+        if not g.empty:
+            row = g.sort_values("gain", ascending=False).iloc[0]
+            if best is None or row["gain"] > best[0]:
+                best = (row["gain"], code, labels.get(row["round"], ""), int(row["grid"]), int(row["position"]), color)
+    avg_ga = ga["gain"].mean() if not ga.empty else float("nan")
+    avg_gb = gb["gain"].mean() if not gb.empty else float("nan")
+    dc_section("Saturday vs Sunday", "qualifying speed against race-day progress", "trend")
+    dc_kpis([
+        ("Median qualifying gap", f"{abs(med):.3f}s" if med is not None else "—",
+         f"<b>{html.escape(code_a if med > 0 else code_b)}</b> quicker · same session, {len(q_gaps)} rounds" if med else "no shared lap times",
+         (color_a if med > 0 else color_b) if med else "#8EA0B5"),
+        ("Q3 appearances", f"{q3_a} · {q3_b}", f"{html.escape(code_a)} · {html.escape(code_b)} · reached the top-10 shoot-out",
+         color_a if q3_a >= q3_b else color_b),
+        ("Places gained per race", f"{avg_ga:+.1f} · {avg_gb:+.1f}" if pd.notna(avg_ga) and pd.notna(avg_gb) else "—",
+         f"{html.escape(code_a)} · {html.escape(code_b)} · grid to finish, classified races",
+         color_a if pd.notna(avg_ga) and pd.notna(avg_gb) and avg_ga >= avg_gb else color_b),
+        ("Best recovery drive", f"+{best[0]:.0f} places" if best and best[0] > 0 else "—",
+         f"<b>{html.escape(best[1])}</b> at {best[2]}: P{best[3]} → P{best[4]}" if best and best[0] > 0 else "no places gained", best[5] if best else "#8EA0B5"),
+    ])
+    c_q, c_g = st.columns(2, gap="medium")
+    with c_q:
+        with st.container(key="dccard_qgap"):
+            dc_card_title("Qualifying gap per round", "same session (Q3, else Q2, else Q1) · bars capped, hover for exact gap")
+            if q_gaps:
+                y = [g for _, g, _ in q_gaps]
+                lim = float(min(max(np.percentile(np.abs(y), 90) * 1.35, 0.3), 2.0))
+                x = [labels.get(r) for r, _, _ in q_gaps]
+                fig = go.Figure(go.Bar(
+                    x=x, y=[max(min(v, lim), -lim) for v in y], marker=dict(color=[color_a if v > 0 else color_b for v in y], line=dict(width=1, color=DC_SURFACE)),
+                    customdata=[[abs(v), code_a if v > 0 else code_b, s] for v, (_, _, s) in zip(y, q_gaps)],
+                    hovertemplate="%{x}: <b>%{customdata[1]}</b> quicker by %{customdata[0]:.3f}s (%{customdata[2]})<extra></extra>", showlegend=False))
+                fig.add_hline(y=0, line=dict(color="rgba(238,242,248,.4)", width=1))
+                fig.add_hline(y=med, line=dict(color="rgba(238,242,248,.55)", width=1.5, dash="dash"))
+                fig.add_annotation(x=0.01, xref="paper", y=lim, text=f"▲ {html.escape(code_a)} quicker", xanchor="left", yanchor="top",
+                                   showarrow=False, font=dict(size=12, color=color_a))
+                fig.add_annotation(x=0.01, xref="paper", y=-lim, text=f"▼ {html.escape(code_b)} quicker", xanchor="left", yanchor="bottom",
+                                   showarrow=False, font=dict(size=12, color=color_b))
+                dc_style(fig, DC_PAIR_H)
+                fig.update_yaxes(title="Gap (s)", range=[-lim * 1.08, lim * 1.08])
+                fig.update_xaxes(categoryorder="array", categoryarray=[o for o in order if o in set(x)], tickangle=-55, tickfont=dict(size=10.5))
+                dc_show(fig, "dc_quali_gap")
+            else:
+                st.info("Qualifying lap times are not available for both drivers.")
+    with c_g:
+        with st.container(key="dccard_gain"):
+            dc_card_title("Places gained per race", "grid minus finish · classified races · labels = best drives")
+            fig = go.Figure()
+            for g, name, code, color in ((ga, full_a, code_a, color_a), (gb, full_b, code_b, color_b)):
+                if g.empty:
+                    continue
+                top = set(g.sort_values("gain", ascending=False).head(2)["round"])
+                fig.add_trace(go.Bar(x=[labels.get(r) for r in g["round"]], y=g["gain"], name=name,
+                                     marker=dict(color=color, line=dict(width=0.5, color=DC_SURFACE)),
+                                     text=[f"+{v:.0f}" if r in top and v > 0 else "" for r, v in zip(g["round"], g["gain"])],
+                                     textposition="outside", textfont=dict(size=13, color="#EEF2F8"), cliponaxis=False,
+                                     customdata=g[["event", "grid", "position"]].to_numpy(),
+                                     hovertemplate="<b>%{customdata[0]}</b><br>" + html.escape(code) + ": P%{customdata[1]} → P%{customdata[2]} (%{y:+d})<extra></extra>"))
+            if fig.data:
+                dc_style(fig, DC_PAIR_H, legend=True)
+                fig.add_hline(y=0, line=dict(color="rgba(238,242,248,.45)", width=1))
+                fig.update_layout(barmode="group", bargap=0.2, margin=dict(l=8, r=10, t=34, b=8))
+                fig.update_yaxes(title="Places")
+                fig.update_xaxes(categoryorder="array", categoryarray=order, tickangle=-55, tickfont=dict(size=10.5))
+                dc_show(fig, "dc_gain")
+            else:
+                st.info("Starting-grid and finishing-position records are not available for both drivers.")
+
+    with st.expander("Round key, index methodology & data notes", expanded=False):
+        st.markdown("**Round key** · " + " · ".join(f"`R{r['round']}` {labels.get(safe_int(r['round']))} · {short_event_name(r['raceName'])}"
+                                                     for r in race_meta))
+        st.markdown("---")
+        st.write(index_methodology_text())
+        st.caption(
+            "Indices are calculated against the selected season's full driver field and are not a prediction or an official F1 rating. "
+            "Championship points use the official standings snapshot when available; the cumulative and gap charts add Grand Prix and sprint points. "
+            "A car counts as a finisher when it is officially classified (including lapped cars). "
+            "Missing sessions are not treated as zero. Grid penalties and pit-lane starts can affect position-change interpretation.")
+
+
+# -----------------------------------------------------------------------------
 # Page header and selectors
 # -----------------------------------------------------------------------------
+st.markdown(DC_CSS, unsafe_allow_html=True)
 st.markdown(
-    "<div class='dash-hero'><div><div class='dash-kicker'>FOR1SIGHT / RACE INTELLIGENCE</div>"
-    "<div class='dash-title'>Driver Comparison</div>"
-    "<div class='dash-sub'>Head-to-head performance analytics · compare any two drivers across the selected season</div></div>"
+    "<div class='dc-hero'><div><div class='k'>FOR1SIGHT / RACE INTELLIGENCE</div>"
+    "<h1>Driver Comparison</h1>"
+    "<div class='s'>Head-to-head performance analytics · compare any two drivers across the selected season</div></div>"
     "<div><span class='dash-chip'>SEASON H2H</span> <span class='dash-chip'>TELEMETRY</span></div></div>",
     unsafe_allow_html=True,
 )
@@ -1309,8 +1921,9 @@ summary_a = summary_for_driver(driver_a, records_by_id[driver_a["driver_id"]], s
 summary_b = summary_for_driver(driver_b, records_by_id[driver_b["driver_id"]], standings_map, qframes[driver_b["driver_id"]])
 
 # When both drivers share a constructor, keep the team identity but separate the traces.
-base_a = clean_hex(driver_a.get("team_colour") or F.get_fallback_color(driver_a["team_name"]))
-base_b = clean_hex(driver_b.get("team_colour") or F.get_fallback_color(driver_b["team_name"]))
+# Era-correct constructor colours (same palette as the other pages); roster colour only as a fallback.
+base_a = clean_hex(F.team_colour_for(driver_a["team_name"], [driver_a], season))
+base_b = clean_hex(F.team_colour_for(driver_b["team_name"], [driver_b], season))
 same_team = driver_a["team_name"].casefold() == driver_b["team_name"].casefold()
 color_a = base_a
 color_b = lighten(base_a, .43) if same_team else base_b
@@ -1320,209 +1933,8 @@ color_b = lighten(base_a, .43) if same_team else base_b
 tab_season, tab_circuit = st.tabs(["Season Head-to-Head", "Circuit Performance"])
 
 with tab_season:
-    full_a = f"{driver_a['first_name']} {driver_a['last_name']}"
-    full_b = f"{driver_b['first_name']} {driver_b['last_name']}"
-    dash_b = "dash" if same_team else "solid"
-
-    # ---- driver profile cards -------------------------------------------------
-    profile_cols = st.columns(2, gap="small")
-    with profile_cols[0]:
-        profile_card(driver_a, "DRIVER A", color_a, "a", summary_a)
-    with profile_cols[1]:
-        profile_card(driver_b, "DRIVER B", color_b, "b", summary_b)
-
-    # ---- indices + head-to-head counts ---------------------------------------
-    max_field_size = max((len(r.get("Results", [])) for r in races), default=20)
-    max_field_size = max(max_field_size, 2)
-    indices = build_season_indices(all_drivers, records_by_id, qframes, max_field_size)
-    indices_a = indices.get(driver_a["driver_id"], {})
-    indices_b = indices.get(driver_b["driver_id"], {})
-
-    results_lookup = result_lookup(races)
-    qual_lookup = qualifying_lookup(qualifying_races)
-    common_rounds = sorted({rnd for rnd, key in results_lookup if key == driver_a["driver_id"]} & {rnd for rnd, key in results_lookup if key == driver_b["driver_id"]})
-    race_ahead = race_behind = race_ties = race_compared = 0
-    for rnd in common_rounds:
-        pa = numeric_race_position(results_lookup.get((rnd, driver_a["driver_id"]), {}))
-        pb = numeric_race_position(results_lookup.get((rnd, driver_b["driver_id"]), {}))
-        if pa is None or pb is None:
-            continue
-        race_compared += 1
-        if pa < pb:
-            race_ahead += 1
-        elif pb < pa:
-            race_behind += 1
-        else:
-            race_ties += 1
-
-    common_q_rounds = sorted({rnd for rnd, key in qual_lookup if key == driver_a["driver_id"]} & {rnd for rnd, key in qual_lookup if key == driver_b["driver_id"]})
-    qual_ahead = qual_behind = qual_ties = qual_compared = 0
-    for rnd in common_q_rounds:
-        qa = safe_int(qual_lookup[(rnd, driver_a["driver_id"])].get("position"))
-        qb = safe_int(qual_lookup[(rnd, driver_b["driver_id"])].get("position"))
-        if qa is None or qb is None:
-            continue
-        qual_compared += 1
-        if qa < qb:
-            qual_ahead += 1
-        elif qb < qa:
-            qual_behind += 1
-        else:
-            qual_ties += 1
-
-    points_gap = summary_a["points"] - summary_b["points"]
-    podium_gap = summary_a["podiums"] - summary_b["podiums"]
-
-    def _share(a: float, b: float) -> float | None:
-        return a / (a + b) if (a + b) > 0 else None
-
-    overview_cols = st.columns(4, gap="small")
-    with overview_cols[0]:
-        overview_card("Race head-to-head", "flag", str(race_ahead), str(race_behind), color_a, color_b,
-                      f"{race_ties} ties · {race_compared} comparable races", _share(race_ahead, race_behind))
-    with overview_cols[1]:
-        overview_card("Qualifying head-to-head", "qualifying", str(qual_ahead), str(qual_behind), color_a, color_b,
-                      f"{qual_ties} ties · {qual_compared} comparable sessions", _share(qual_ahead, qual_behind))
-    with overview_cols[2]:
-        overview_card("Championship points", "points", points_display(summary_a["points"]), points_display(summary_b["points"]),
-                      color_a, color_b, f"A − B = {points_gap:+,.1f} points", _share(summary_a["points"], summary_b["points"]))
-    with overview_cols[3]:
-        overview_card("Podiums", "medal", str(summary_a["podiums"]), str(summary_b["podiums"]), color_a, color_b,
-                      f"A − B = {podium_gap:+d} podiums", _share(summary_a["podiums"], summary_b["podiums"]))
-
-    pair_legend(full_a, color_a, full_b, color_b, dashed_b=same_team)
-
-    # ---- radar + index breakdown ---------------------------------------------
-    radar_col, breakdown_col = st.columns(2, gap="small")
-    with radar_col:
-        panel_head("Performance radar", "0–100 season-relative indices")
-        render_plotly_chart(make_radar(indices_a, indices_b, full_a, full_b, color_a, color_b))
-
-    with breakdown_col:
-        panel_head("Index breakdown", "same indices, side by side")
-        index_categories = list(indices_a.keys())
-        values_a = [float(indices_a[k]) if indices_a.get(k) is not None and pd.notna(indices_a.get(k)) else None for k in index_categories]
-        values_b = [float(indices_b[k]) if indices_b.get(k) is not None and pd.notna(indices_b.get(k)) else None for k in index_categories]
-        index_bar_fig = go.Figure()
-        for values, name, color, tag in ((values_a, full_a, color_a, "Driver A"), (values_b, full_b, color_b, "Driver B")):
-            index_bar_fig.add_trace(go.Bar(
-                y=index_categories, x=values, orientation="h", name=name,
-                marker=dict(color=color, line=dict(color="#F1F4F9" if (same_team and tag == "Driver B") else color, width=1)),
-                text=[f"{v:.0f}" if v is not None else "" for v in values],
-                textposition="inside", insidetextanchor="end", textfont=dict(color="#FFFFFF", size=9),
-                hovertemplate="<b>%{y}</b><br>Index: %{x:.1f}/100<extra>" + tag + "</extra>",
-            ))
-        plot_theme(index_bar_fig, height=310)
-        index_bar_fig.update_layout(barmode="group", bargap=.22, bargroupgap=.08, hovermode="closest",
-                                    margin=dict(l=118, r=14, t=14, b=34))
-        index_bar_fig.update_xaxes(range=[0, 100], tickvals=[0, 25, 50, 75, 100])
-        index_bar_fig.update_yaxes(autorange="reversed", gridcolor="rgba(0,0,0,0)")
-        render_plotly_chart(index_bar_fig)
-
-    # ---- race-by-race finishing positions (full width, named GPs) --------------
-    race_meta = [{"round": safe_int(r.get("round")), "raceName": r.get("raceName", "Grand Prix")} for r in races if safe_int(r.get("round")) is not None]
-    df_a = records_by_id[driver_a["driver_id"]]
-    df_b = records_by_id[driver_b["driver_id"]]
-
-    panel_head("Race-by-race finishing position", "official classification · lower is better · hover for details")
-    track_fig = go.Figure()
-    for df, name, color, marker, dash in [
-        (df_a, full_a, color_a, "circle", "solid"),
-        (df_b, full_b, color_b, "diamond", dash_b),
-    ]:
-        if df.empty:
-            continue
-        track_fig.add_trace(go.Scatter(
-            x=df["round"], y=df["position"], mode="lines+markers", name=name, connectgaps=False,
-            line=dict(color=color, width=2.6, dash=dash),
-            marker=dict(color=color, size=7, symbol=marker, line=dict(color="#0b1018", width=1)),
-            customdata=df[["event", "status", "grid", "points"]].to_numpy(),
-            hovertemplate="<b>%{customdata[0]}</b><br>Classified position: %{y}<br>Grid: %{customdata[2]}<br>Points: %{customdata[3]}<br>Status: %{customdata[1]}<extra>%{fullData.name}</extra>",
-        ))
-    plot_theme(track_fig, height=300)
-    event_axis(track_fig, race_meta, names=True)
-    track_fig.update_yaxes(title="Position", autorange="reversed", dtick=4)
-    render_plotly_chart(track_fig)
-
-    # ---- three compact charts in one row -----------------------------------------
-    c_points, c_quali, c_gain = st.columns(3, gap="small")
-
-    with c_points:
-        panel_head("Cumulative points", "race points only (no sprints)")
-        points_fig = go.Figure()
-        for df, name, color, dash, marker in [
-            (df_a, full_a, color_a, "solid", "circle"),
-            (df_b, full_b, color_b, dash_b, "diamond"),
-        ]:
-            if df.empty:
-                continue
-            timeline = pd.DataFrame({"round": [x["round"] for x in race_meta]})
-            merged = timeline.merge(df[["round", "points"]], on="round", how="left").fillna({"points": 0})
-            merged["cumulative"] = merged["points"].cumsum()
-            points_fig.add_trace(go.Scatter(
-                x=merged["round"], y=merged["cumulative"], mode="lines+markers", name=name,
-                line=dict(color=color, width=2.4, dash=dash), marker=dict(color=color, size=5, symbol=marker),
-            ))
-        plot_theme(points_fig, height=270)
-        event_axis(points_fig, race_meta)
-        points_fig.update_yaxes(title="Points")
-        render_plotly_chart(points_fig)
-
-    with c_quali:
-        panel_head("Qualifying position", "by round · lower is better")
-        quali_fig = go.Figure()
-        for qdf, name, color, dash, marker in [
-            (qframes[driver_a["driver_id"]], full_a, color_a, "solid", "circle"),
-            (qframes[driver_b["driver_id"]], full_b, color_b, dash_b, "diamond"),
-        ]:
-            if not qdf.empty:
-                quali_fig.add_trace(go.Scatter(
-                    x=qdf["round"], y=qdf["position"], mode="lines+markers", name=name,
-                    line=dict(color=color, width=2.2, dash=dash), marker=dict(color=color, size=6, symbol=marker),
-                    customdata=qdf[["event"]].to_numpy(),
-                    hovertemplate="<b>%{customdata[0]}</b><br>Qualifying P%{y}<extra>%{fullData.name}</extra>",
-                ))
-        if quali_fig.data:
-            plot_theme(quali_fig, height=270)
-            event_axis(quali_fig, race_meta)
-            quali_fig.update_yaxes(title="Position", autorange="reversed", dtick=4)
-            render_plotly_chart(quali_fig)
-        else:
-            st.info("Qualifying classifications are not available in the local cache or from Jolpica right now.")
-
-    with c_gain:
-        panel_head("Positions gained / lost", "grid minus finish")
-        gain_fig = go.Figure()
-        for df, name, color in [(df_a, full_a, color_a), (df_b, full_b, color_b)]:
-            valid = df.dropna(subset=["grid", "position"]).copy()
-            valid = valid[(valid["grid"] > 0) & (valid["position"] > 0)]
-            if not valid.empty:
-                valid["gain"] = valid["grid"] - valid["position"]
-                gain_fig.add_trace(go.Bar(
-                    x=valid["round"], y=valid["gain"], name=name, marker_color=color,
-                    customdata=valid[["event", "grid", "position"]].to_numpy(),
-                    hovertemplate="<b>%{customdata[0]}</b><br>Grid P%{customdata[1]} → Finish P%{customdata[2]}<br>Change: %{y:+} positions<extra>%{fullData.name}</extra>",
-                ))
-        if gain_fig.data:
-            plot_theme(gain_fig, height=270)
-            event_axis(gain_fig, race_meta)
-            gain_fig.update_layout(barmode="group", bargap=.18)
-            gain_fig.update_yaxes(title="Positions", zeroline=True, zerolinecolor="#AAB5C5")
-            render_plotly_chart(gain_fig)
-        else:
-            st.info("Starting-grid and finishing-position records are not available for both drivers.")
-
-    # ---- notes (collapsed) -----------------------------------------------------
-    with st.expander("Round key, index methodology & data notes", expanded=False):
-        st.markdown("**Round key** · " + " · ".join(
-            f"`R{r['round']}` {short_event_name(r['raceName'])}" for r in race_meta))
-        st.markdown("---")
-        st.write(index_methodology_text())
-        st.caption(
-            "Indices are calculated against the selected season's full driver field and are not a prediction or an official F1 rating. "
-            "WDC points use the official standings snapshot when available; progression charts use Grand Prix result points (sprints excluded). "
-            "Missing sessions are not treated as zero. Grid penalties and pit-lane starts can affect position-change interpretation."
-        )
+    render_season_h2h(season, races, all_drivers, driver_a, driver_b, records_by_id, qframes, qualifying_races,
+                      summary_a, summary_b, color_a, color_b, same_team)
 
 
 with tab_circuit:
