@@ -1106,6 +1106,7 @@ def build_start_to_finish_chart(
     driver_lookup: dict,
     title: str = "Starting Grid to Race Finish",
     view: str = "All 22 drivers",
+    compact: bool = False,
 ):
     """Create a Sankey chart with true grid/finish labels and team-coloured flows."""
     data = prepare_position_movement(result, roster, driver_lookup)
@@ -1172,8 +1173,8 @@ def build_start_to_finish_chart(
         data=[go.Sankey(
             arrangement="fixed",
             node=dict(
-                pad=13,
-                thickness=17,
+                pad=5 if compact else 13,
+                thickness=12 if compact else 17,
                 line=dict(color=node_lines, width=1),
                 label=labels,
                 color=node_colours,
@@ -1197,6 +1198,12 @@ def build_start_to_finish_chart(
             ),
         )]
     )
+    if compact:
+        fig.update_layout(font=dict(size=10, color="#DCE6F2", family="Titillium Web, sans-serif"),
+                          paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                          margin=dict(l=4, r=4, t=6, b=6), height=PA_SANKEY_H,
+                          hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8")))
+        return fig
     fig.update_layout(
         title=dict(text=title, font=dict(size=17, color="#F2F5FA"), x=0.02),
         font=dict(size=11, color="#DCE6F2"),
@@ -1508,7 +1515,7 @@ def render_staggered_grid(grid, driver_lookup: dict, roster_asof: pd.DataFrame):
         code_up = str(code).upper()
         info = driver_lookup.get(code_up, {})
         number = html.escape(str(info.get("DriverNumber") or "—"))
-        full_name = str(info.get("FullName") or code_up)
+        full_name = str(info.get("FullName") or display_driver_name(code_up, driver_lookup) or code_up)
         surname = html.escape(full_name.split()[-1].upper())
         try:
             team = str(roster_asof.loc[code, "constructor"])
@@ -1686,6 +1693,77 @@ PA_CSS = """
 .pa-step .tm{font-size:.78rem;color:var(--tc);font-weight:800;filter:brightness(1.35);margin-top:.15rem;}
 .pa-step .sc{font-size:.78rem;color:#cfd8e6;margin-top:.35rem;}
 .pa-step .sc b{font-family:'Exo 2',sans-serif;color:#fff;font-size:1rem;}
+/* ---- round 2: circuit facts with icons ---- */
+.pa-facts{height:420px;}
+.pa-fact{position:relative;flex-direction:row;align-items:center;justify-content:flex-start;gap:.8rem;overflow:hidden;
+  border:1px solid rgba(148,163,184,.16);border-radius:12px;background:linear-gradient(135deg,rgba(225,6,0,.12),rgba(26,32,45,.96) 58%);}
+.pa-fact::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,#E10600,transparent 70%);}
+.pa-fact .fi{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;flex:0 0 auto;color:#FF4D45;
+  background:rgba(225,6,0,.13);border:1px solid rgba(225,6,0,.38);}
+.pa-fact .fi svg{width:21px;height:21px;}
+.pa-fact .fx{display:flex;flex-direction:column;min-width:0;}
+.pa-fact b{font-size:1.3rem;}
+/* ---- round 2: plain (non-staggered) starting grid ---- */
+.grid-stage{row-gap:.55rem !important;margin:.4rem 0 1rem !important;}
+.grid-stage .grid-slot,.grid-stage .grid-slot:nth-child(odd),.grid-stage .grid-slot:nth-child(even){margin:0 !important;height:42px !important;}
+/* ---- round 2: podium chips ---- */
+.pa-step .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.55rem;}
+.pa-chip{display:flex;flex-direction:column;padding:.3rem .6rem;border-radius:9px;line-height:1.15;
+  background:rgba(0,0,0,.32);border:1px solid rgba(148,163,184,.22);}
+.pa-chip.ms{border-color:color-mix(in srgb,var(--medal) 60%,transparent);background:color-mix(in srgb,var(--medal) 12%,rgba(0,0,0,.3));}
+.pa-chip small{font-size:.56rem;letter-spacing:.14em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.pa-chip b{font-family:'Exo 2',sans-serif;font-size:1.02rem;color:#fff;font-weight:900;white-space:nowrap;}
+.pa-chip b i{font-style:normal;font-size:.72rem;margin-left:.35rem;font-weight:800;}
+.pa-chip .up{color:#2ECC71}.pa-chip .dn{color:#F05A67}.pa-chip .eq{color:#9AA8BA}
+/* ---- round 2: decorated KPI cards ---- */
+.pa-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.8rem;margin:.1rem 0 .4rem;}
+.pa-kpi{position:relative;overflow:hidden;display:flex;flex-direction:column;gap:.35rem;padding:.85rem 1rem .9rem 1.1rem;border-radius:14px;min-height:150px;
+  border:1px solid color-mix(in srgb,var(--ac) 35%,rgba(148,163,184,.16));
+  background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 17%,transparent),rgba(22,28,40,.96) 62%);}
+.pa-kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--ac);}
+.pa-kpi .kh{display:flex;align-items:center;gap:.5rem;}
+.pa-kpi .kh i{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;flex:0 0 auto;color:var(--ac);
+  background:color-mix(in srgb,var(--ac) 18%,transparent);border:1px solid color-mix(in srgb,var(--ac) 40%,transparent);}
+.pa-kpi .kh i svg{width:16px;height:16px;}
+.pa-kpi .kh small{font-size:.64rem;letter-spacing:.15em;text-transform:uppercase;color:#AEB9C9;font-weight:800;}
+.pa-kpi .kv{font-family:'Exo 2',sans-serif;font-size:1.6rem;font-weight:900;color:#fff;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pa-kpi .kf{font-size:.74rem;color:#8EA0B5;line-height:1.35;}
+.pa-kpi .kf b{color:#DDE4EE;}
+.pa-kpi.has-face{padding-right:96px;}
+.pa-kpi .face{position:absolute;right:.2rem;bottom:0;height:118px;width:auto;object-fit:contain;filter:drop-shadow(0 4px 10px rgba(0,0,0,.5));}
+.pa-meter{display:flex;gap:2px;height:8px;border-radius:5px;overflow:hidden;background:rgba(148,163,184,.14);margin-top:auto;}
+.pa-meter span{display:block;height:100%;}
+.pa-mchips{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:auto;}
+.pa-mchips span{font-size:.68rem;font-weight:800;padding:.15rem .45rem;border-radius:6px;color:#DDE4EE;background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.22);}
+.pa-mchips span.on{color:#0B0F16;background:var(--ac);border-color:var(--ac);}
+.pa-ticks{display:grid;grid-template-columns:repeat(22,1fr);gap:2px;margin-top:auto;}
+.pa-ticks span{height:10px;border-radius:2px;background:rgba(148,163,184,.18);}
+.pa-ticks span.on{background:var(--ac);box-shadow:0 0 8px var(--ac);}
+/* ---- round 2: grid-to-finish movers panel ---- */
+.pa-movers{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;}
+.pa-mv{position:relative;overflow:hidden;border-radius:14px;padding:.8rem .9rem;height:176px;box-sizing:border-box;display:flex;flex-direction:column;gap:.25rem;
+  border:1px solid color-mix(in srgb,var(--mc) 45%,transparent);background:linear-gradient(160deg,color-mix(in srgb,var(--mc) 20%,transparent),rgba(22,28,40,.96) 62%);}
+.pa-mv small{font-size:.62rem;letter-spacing:.15em;text-transform:uppercase;color:#AEB9C9;font-weight:800;}
+.pa-mv .big{position:absolute;right:.8rem;top:.4rem;font-family:'Exo 2',sans-serif;font-size:2.3rem;font-weight:900;font-style:italic;color:var(--mc);line-height:1;}
+.pa-mv .who{display:flex;align-items:center;gap:.65rem;margin-top:.45rem;min-width:0;}
+.pa-mv .who img{width:58px;height:58px;border-radius:50%;object-fit:cover;object-position:top center;flex:0 0 auto;
+  border:2px solid var(--tc);background:rgba(255,255,255,.06);}
+.pa-mv .who div{min-width:0;}
+.pa-mv .who b{display:block;font-family:'Exo 2',sans-serif;font-size:1.35rem;color:#fff;line-height:1;}
+.pa-mv .who span{display:block;font-size:.72rem;color:#9AA8BA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pa-mv .route{display:flex;align-items:center;gap:.5rem;margin-top:auto;font-family:'Exo 2',sans-serif;font-weight:900;color:#fff;font-size:1rem;}
+.pa-mv .route em{position:relative;flex:1;height:2px;background:linear-gradient(90deg,rgba(255,255,255,.2),var(--mc));}
+.pa-mv .route em::after{content:"";position:absolute;right:-2px;top:-5px;border-left:8px solid var(--mc);border-top:6px solid transparent;border-bottom:6px solid transparent;}
+.pa-mv.none{justify-content:center;align-items:center;text-align:center;color:#9AA8BA;font-size:.85rem;}
+.pa-splitcard{background:rgba(18,22,31,.86);border:1px solid rgba(148,163,184,.18);border-radius:16px;padding:14px 16px;}
+.pa-split{display:flex;gap:3px;height:14px;border-radius:7px;overflow:hidden;margin:.55rem 0 .7rem;}
+.pa-split span{display:block;height:100%;}
+.pa-split-leg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;}
+.pa-split-leg div{display:flex;flex-direction:column;line-height:1.15;}
+.pa-split-leg small{font-size:.6rem;letter-spacing:.13em;text-transform:uppercase;color:#9AA8BA;font-weight:800;display:flex;align-items:center;gap:.3rem;}
+.pa-split-leg small i{width:8px;height:8px;border-radius:2px;display:inline-block;}
+.pa-split-leg b{font-family:'Exo 2',sans-serif;font-size:1.35rem;font-weight:900;color:#fff;}
+@media (max-width:1100px){.pa-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media (max-width:1100px){.pa-teams{grid-template-columns:repeat(2,minmax(0,1fr));}.pa-facts{height:auto;}}
 @media (max-width:700px){.pa-podium{flex-direction:column;align-items:stretch}.pa-step{min-height:0!important}}
 </style>
@@ -1703,6 +1781,20 @@ PA_ICONS = {
     "08": '<path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/>',
 }
 
+
+PA_FACT_ICONS = {
+    "length": '<path d="M3 17l14-14 4 4-14 14z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
+    "laps": '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+    "distance": '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/>',
+    "first": '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    "data": '<ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v13c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8v-13M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8"/>',
+    "winner": '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7"/>',
+    "trophy": '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7"/>',
+    "gap": '<path d="M4 18V9M10 18V5M16 18v-5M2 21h20"/>',
+    "agree": '<path d="M20 6L9 17l-5-5"/>',
+    "grid": '<rect x="4" y="3.5" width="6" height="7" rx="1"/><rect x="14" y="8" width="6" height="7" rx="1"/><rect x="4" y="14" width="6" height="7" rx="1"/>',
+}
+PA_MODEL_SHORT = {"Gradient Boosting": "GB", "Random Forest": "RF", "Logistic Regression": "LR"}
 
 _display_driver_name_fastf1 = display_driver_name
 
@@ -1905,8 +1997,10 @@ def pa_circuit_facts(facts: dict, outline, seasons_label: str, catalogue_size: i
         ("Last winner here", f"{facts.get('winner') or '—'}" + (f" · {facts['winner_year']}" if facts.get("winner_year") else ""),
          html.escape(str(facts.get("winner_team") or ""))),
     ]
+    icons = [PA_FACT_ICONS[k] for k in ("length", "laps", "distance", "first", "data", "winner")]
     st.markdown('<div class="pa-facts">' + "".join(
-        f'<div class="pa-fact"><small>{k}</small><b>{html.escape(str(v))}</b><span>{s}</span></div>' for k, v, s in cards) + "</div>",
+        f'<div class="pa-fact"><div class="fi">{_PA_SVG.format(ic)}</div><div class="fx"><small>{k}</small>'
+        f'<b>{html.escape(str(v))}</b><span>{s}</span></div></div>' for (k, v, s), ic in zip(cards, icons)) + "</div>",
         unsafe_allow_html=True)
 
 
@@ -1939,6 +2033,62 @@ def render_team_lineup(codes: list, driver_lookup: dict, roster_asof: pd.DataFra
 
 
 # ---------- 04 podium ------------------------------------------------------------
+def pa_podium_chips(finish: int, score: float, start: int) -> str:
+    delta = start - finish
+    cls, txt = ("up", f"▲{delta}") if delta > 0 else (("dn", f"▼{-delta}") if delta < 0 else ("eq", "="))
+    return ('<div class="chips">'
+            f'<div class="pa-chip ms"><small>Model score</small><b>{score:.1%}</b></div>'
+            f'<div class="pa-chip"><small>Grid → finish</small><b>P{start} → P{finish}<i class="{cls}">{txt}</i></b></div>'
+            '</div>')
+
+
+def pa_kpi(icon: str, label: str, value: str, foot: str, accent: str, extra: str = "", face: str = "") -> str:
+    face_html = f'<img class="face" src="{html.escape(face, quote=True)}" alt="">' if face else ""
+    return (f'<div class="pa-kpi{" has-face" if face else ""}" style="--ac:{accent}">{face_html}'
+            f'<div class="kh"><i>{_PA_SVG.format(PA_FACT_ICONS[icon])}</i><small>{html.escape(label)}</small></div>'
+            f'<div class="kv">{value}</div><div class="kf">{foot}</div>{extra}</div>')
+
+
+def render_prediction_kpis(lead_result: pd.DataFrame, consensus: dict, driver_lookup: dict, roster_asof: pd.DataFrame) -> None:
+    rows = lead_result.sort_values("predicted_rank").reset_index(drop=True)
+    win, second = rows.iloc[0], rows.iloc[1] if len(rows) > 1 else rows.iloc[0]
+    code = str(win["driver_code"]).upper()
+    code2 = str(second["driver_code"]).upper()
+    try:
+        team = str(roster_asof.loc[code, "constructor"])
+    except (KeyError, TypeError):
+        team = "Unknown"
+    try:
+        team2 = str(roster_asof.loc[code2, "constructor"])
+    except (KeyError, TypeError):
+        team2 = "Unknown"
+    tc = team_accent_colour(team)
+    full = display_driver_name(code, driver_lookup)
+    first, last = (full.rsplit(" ", 1) if " " in full else ("", full))
+    s1, s2 = float(win["race_win_probability"]), float(second["race_win_probability"])
+    start = int(win["starting_grid"])
+    gained = start - 1
+    cards = [
+        pa_kpi("trophy", "Predicted winner", html.escape(last.upper()), f"{html.escape(first)} · {html.escape(team)}", tc,
+               face=pa_headshot(code, driver_lookup, 220)),
+        pa_kpi("gap", "Win-score margin", f"{s1 - s2:.1%}",
+               f"<b>{html.escape(code)}</b> {s1:.1%} vs <b>{html.escape(code2)}</b> {s2:.1%} · lead model", "#F5C542",
+               extra=(f'<div class="pa-meter"><span style="width:{s1 / max(s1 + s2, 1e-9) * 100:.1f}%;background:{tc}"></span>'
+                      f'<span style="flex:1;background:{team_accent_colour(team2)}"></span></div>')),
+        pa_kpi("agree", "Model agreement", f"{consensus['agree']}/{consensus['total']} models",
+               f"pick <b>{html.escape(consensus['lead_winner'])}</b> to win · {consensus['overlap']}/3 podium drivers shared", "#55B8F2",
+               extra='<div class="pa-mchips">' + "".join(
+                   f'<span class="{"on" if r["winner"] == consensus["lead_winner"] else ""}">'
+                   f'{PA_MODEL_SHORT.get(r["model"], r["model"][:2])} · {html.escape(r["winner"])}</span>' for r in consensus["rows"]) + "</div>"),
+        pa_kpi("grid", "Winner starts from", f"P{start}",
+               ("converts pole into the win" if gained == 0 else f"gains <b>{gained}</b> place{'s' if gained != 1 else ''} to win")
+               + " · slot on your grid", "#2ECC71",
+               extra='<div class="pa-ticks">' + "".join(
+                   f'<span class="{"on" if i == start else ""}"></span>' for i in range(1, 23)) + "</div>"),
+    ]
+    st.markdown(f'<div class="pa-kpis">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+
 def render_prediction_podium(lead_result: pd.DataFrame, driver_lookup: dict, roster_asof: pd.DataFrame) -> None:
     rows = lead_result.head(3).reset_index(drop=True)
     medals = {1: "#F5C542", 2: "#C9D1DC", 3: "#D08A52"}
@@ -1963,14 +2113,14 @@ def render_prediction_podium(lead_result: pd.DataFrame, driver_lookup: dict, ros
             + f'<div class="pp">P{pos}</div><div class="bd">'
             + (f'<img src="{html.escape(face, quote=True)}" alt="">' if face else "")
             + f'<div class="nm"><span>{html.escape(first)}</span><b>{html.escape(last or code)}</b><div class="tm">{html.escape(team)}</div>'
-              f'<div class="sc">Relative model score <b>{float(row["race_win_probability"]):.1%}</b><br>'
-              f'starts P{int(row["starting_grid"])}</div></div></div></div>')
+              + pa_podium_chips(pos, float(row["race_win_probability"]), int(row["starting_grid"]))
+            + '</div></div></div>')
     st.markdown(f'<div class="pa-podium">{"".join(blocks)}</div>', unsafe_allow_html=True)
 
 
 # ---------- 05 charts -------------------------------------------------------------
 def pa_bar_chart(result: pd.DataFrame, value_column: str, roster: pd.DataFrame, driver_lookup: dict,
-                 show_all: bool, value_label: str, key: str) -> None:
+                 show_all: bool, value_label: str, key: str, x_max: float | None = None, compact: bool = False) -> None:
     data = result.sort_values(value_column, ascending=False, kind="mergesort").reset_index(drop=True)
     if not show_all:
         data = data.head(10)
@@ -1991,12 +2141,37 @@ def pa_bar_chart(result: pd.DataFrame, value_column: str, roster: pd.DataFrame, 
         customdata=[[n, t, int(g)] for n, t, g in zip(names, teams, data["starting_grid"])],
         hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>" + value_label + ": %{x:.2%}<br>Starts P%{customdata[2]}<extra></extra>",
         showlegend=False))
-    fig.update_layout(template="plotly_dark", height=max(300, 34 * len(vals) + 60), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                      font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=13), margin=dict(l=8, r=60, t=10, b=8),
+    if compact:
+        fig.update_traces(textfont=dict(size=11, color="#EEF2F8"))
+    fig.update_layout(template="plotly_dark", height=(max(260, 25 * len(vals) + 50) if compact else max(300, 34 * len(vals) + 60)),
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=12 if compact else 13),
+                      margin=dict(l=4, r=8, t=6, b=6) if compact else dict(l=8, r=60, t=10, b=8),
                       bargap=0.28, hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8", size=13)))
-    fig.update_xaxes(tickformat=".0%", gridcolor="rgba(148,163,184,.08)", zeroline=False, range=[0, max(vals) * 1.18 if vals else 1])
-    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(size=12))
+    fig.update_xaxes(tickformat=".0%", gridcolor="rgba(148,163,184,.08)", zeroline=False,
+                     range=[0, x_max if x_max else (max(vals) * 1.18 if vals else 1)], nticks=5 if compact else None)
+    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(size=11 if compact else 12))
     st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo": False, "displayModeBar": False})
+
+
+def pa_model_bar_row(model_predictions: dict, model_names: list, value_column: str, value_label: str,
+                     roster: pd.DataFrame, driver_lookup: dict, show_all: bool, key_prefix: str) -> None:
+    """The three models side by side, on one shared x-axis range so bar lengths compare across models."""
+    tops = {}
+    for name in model_names:
+        frame = model_predictions[name].copy()
+        frame[value_column] = pd.to_numeric(frame[value_column], errors="coerce").fillna(0.0)
+        tops[name] = frame.sort_values(value_column, ascending=False, kind="mergesort").iloc[0]
+    v_max = max(float(top[value_column]) for top in tops.values()) or 1.0
+    cols = st.columns(len(model_names), gap="small")
+    for col, name in zip(cols, model_names):
+        top = tops[name]
+        with col:
+            with st.container(key=f"pacard_{key_prefix}_{_asset_key(name)}"):
+                pa_card_title(name, f"top pick {str(top['driver_code']).upper()} · {float(top[value_column]):.1%}"
+                              + (" · lead model" if name == "Gradient Boosting" else ""))
+                pa_bar_chart(model_predictions[name], value_column, roster, driver_lookup, show_all, value_label,
+                             f"{key_prefix}_{_asset_key(name)}", x_max=v_max * 1.32, compact=True)
 
 
 def build_consensus_dot_chart(model_predictions: dict, model_names: list, roster: pd.DataFrame, top_n: int = 10):
@@ -2036,6 +2211,84 @@ def build_consensus_dot_chart(model_predictions: dict, model_names: list, roster
                      gridcolor="rgba(148,163,184,.08)", zeroline=False)
     fig.update_yaxes(categoryorder="array", categoryarray=order, autorange="reversed", showgrid=False)
     return fig
+
+
+# ---------- 06 movers panel --------------------------------------------------------
+PA_SANKEY_H = 600
+
+
+def pa_movers_chart_h(n_movers: int) -> int:
+    return max(240, 17 * int(n_movers) + 24)
+
+
+def pa_sankey_h(n_movers: int) -> int:
+    """Sankey height that lines the left card up with the stacked cards on the right."""
+    return 338 + pa_movers_chart_h(n_movers)
+PA_GAIN, PA_LOSS, PA_SAME = "#20C997", "#F05A67", "#8291A5"
+
+
+def pa_mover_card(row, title: str, colour: str, driver_lookup: dict) -> str:
+    if row is None:
+        return f'<div class="pa-mv none" style="--mc:{colour}"><small>{html.escape(title)}</small><div>No driver predicted</div></div>'
+    code = str(row["driver_code"]).upper()
+    team = str(row["constructor"])
+    face = pa_headshot(code, driver_lookup, 140)
+    img = f'<img src="{html.escape(face, quote=True)}" alt="">' if face else ""
+    delta = int(row["positions_gained"])
+    return (f'<div class="pa-mv" style="--mc:{colour};--tc:{team_accent_colour(team)}"><small>{html.escape(title)}</small>'
+            f'<div class="big">{delta:+d}</div>'
+            f'<div class="who">{img}<div><b>{html.escape(code)}</b><span>{html.escape(str(row["driver_name"]))}</span>'
+            f'<span>{html.escape(team)}</span></div></div>'
+            f'<div class="route">P{int(row["starting_grid"])}<em></em>P{int(row["predicted_rank"])}</div></div>')
+
+
+def render_movers_panel(result: pd.DataFrame, roster: pd.DataFrame, driver_lookup: dict) -> None:
+    movement = prepare_position_movement(result, roster, driver_lookup)
+    if movement.empty:
+        st.info("Position movement insights are unavailable for this prediction.")
+        return
+    movement["driver_name"] = movement["driver_code"].map(lambda c: display_driver_name(c, driver_lookup))
+    gainers = movement[movement["positions_gained"] > 0].sort_values(["positions_gained", "predicted_rank"], ascending=[False, True])
+    losers = movement[movement["positions_gained"] < 0].sort_values(["positions_gained", "predicted_rank"], ascending=[True, True])
+    st.markdown('<div class="pa-movers">'
+                + pa_mover_card(gainers.iloc[0] if not gainers.empty else None, "Biggest gain", PA_GAIN, driver_lookup)
+                + pa_mover_card(losers.iloc[0] if not losers.empty else None, "Biggest loss", PA_LOSS, driver_lookup)
+                + "</div>", unsafe_allow_html=True)
+
+    movers = movement[movement["positions_gained"] != 0].sort_values(["positions_gained", "predicted_rank"], ascending=[False, True])
+    with st.container(key="pacard_movers_chart"):
+        pa_card_title("Places gained or lost", "every driver who changes position · lead model")
+        if movers.empty:
+            st.info("Every driver is predicted to finish where they start.")
+        else:
+            vals = movers["positions_gained"].astype(int).tolist()
+            lim = max(abs(v) for v in vals) + 1.6
+            fig = go.Figure(go.Bar(
+                y=movers["driver_code"].tolist(), x=vals, orientation="h",
+                marker=dict(color=[PA_GAIN if v > 0 else PA_LOSS for v in vals]),
+                text=[f"{v:+d}" for v in vals], textposition="outside", cliponaxis=False,
+                textfont=dict(size=11, color="#EEF2F8"),
+                customdata=movers[["driver_name", "constructor", "starting_grid", "predicted_rank"]].to_numpy(),
+                hovertemplate="<b>%{customdata[0]}</b> · %{customdata[1]}<br>P%{customdata[2]} → P%{customdata[3]} (%{x:+d})<extra></extra>",
+                showlegend=False))
+            fig.update_layout(template="plotly_dark", height=pa_movers_chart_h(len(vals)), paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                              font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=11), margin=dict(l=4, r=8, t=4, b=4),
+                              bargap=0.22, hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8")))
+            fig.update_xaxes(range=[-lim, lim], zeroline=True, zerolinecolor="rgba(238,242,248,.35)", gridcolor="rgba(148,163,184,.08)",
+                             dtick=2, tickfont=dict(size=10))
+            fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(size=10))
+            st.plotly_chart(fig, use_container_width=True, key="pa_movers_chart", config={"displayModeBar": False})
+
+    n = int(len(movement))
+    gain_n, loss_n = int((movement["positions_gained"] > 0).sum()), int((movement["positions_gained"] < 0).sum())
+    same_n = n - gain_n - loss_n
+    avg = float(movement["positions_gained"].abs().mean())
+    seg = "".join(f'<span style="flex:{c} 1 0;background:{col}"></span>' for c, col in ((gain_n, PA_GAIN), (same_n, PA_SAME), (loss_n, PA_LOSS)) if c)
+    leg = "".join(f'<div><small><i style="background:{col}"></i>{lab}</small><b>{val}</b></div>' for lab, val, col in (
+        ("Gained", f"{gain_n}/{n}", PA_GAIN), ("Unchanged", f"{same_n}/{n}", PA_SAME), ("Lost", f"{loss_n}/{n}", PA_LOSS),
+        ("Avg. moved", f"{avg:.1f}", "transparent")))
+    st.markdown('<div class="pa-splitcard"><div class="pa-ct"><b>How the field moves</b><span>22 cars · places moved per driver</span></div>'
+                f'<div class="pa-split">{seg}</div><div class="pa-split-leg">{leg}</div></div>', unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------
@@ -2134,7 +2387,9 @@ with _c_map:
         pa_card_title(selected_event, f"{_facts.get('circuit') or ''} · {_facts.get('locality') or ''} · scroll to zoom")
         pa_circuit_map(_facts, _outline)
 with _c_facts:
-    pa_circuit_facts(_facts, _outline, historical_seasons_label, len(historical_catalog))
+    with st.container(key="pacard_facts"):
+        pa_card_title("Circuit facts", "track · race · history")
+        pa_circuit_facts(_facts, _outline, historical_seasons_label, len(historical_catalog))
 
 # Fixed 2026 roster: use the latest single event in the latest warehouse season.
 roster = roster.copy()
@@ -2197,9 +2452,75 @@ render_team_lineup(codes, driver_lookup, roster_asof)
 section_heading(
     "03",
     "Starting grid",
-    "set every slot yourself, pick the top five and fill the rest from historical form, or randomise",
+    "set every slot yourself, pick the top five and randomise the rest, or randomise everything",
 )
-_GRID_MODES = ["Manual grid", "Choose P1–P5 + historical fill", "Randomise entire grid"]
+_GRID_MODES = ["Manual grid", "Choose P1–P5 + random fill", "Randomise entire grid"]
+PA_EMPTY_SLOT = "— Select driver —"
+
+
+def pa_slot_pickers(prefix: str, n: int, per_row: int, defaults: list | None = None) -> list:
+    """One selectbox per grid slot; a driver placed in one slot is removed from every other slot's list,
+    so a duplicate can never be chosen."""
+    keys = [f"{prefix}_{i}" for i in range(n)]
+    valid = [PA_EMPTY_SLOT] + list(codes)
+    for i, k in enumerate(keys):
+        if st.session_state.get(k) not in valid:
+            st.session_state[k] = defaults[i] if defaults and i < len(defaults) else PA_EMPTY_SLOT
+    current = [st.session_state[k] for k in keys]
+    for row_start in range(0, n, per_row):
+        cols = st.columns(per_row)
+        for off, col in enumerate(cols):
+            i = row_start + off
+            if i >= n:
+                continue
+            taken = {c for j, c in enumerate(current) if j != i and c != PA_EMPTY_SLOT}
+            options = [PA_EMPTY_SLOT] + [c for c in codes if c not in taken]
+            with col:
+                with st.container(border=True):
+                    st.markdown(f"**P{i + 1}**")
+                    st.selectbox(
+                        f"Driver for P{i + 1}", options, key=keys[i], label_visibility="collapsed",
+                        format_func=lambda v: v if v == PA_EMPTY_SLOT else display_driver_option(v, driver_lookup),
+                    )
+    return [st.session_state[k] for k in keys]
+
+
+def pa_clear_slots(prefix: str, n: int, defaults: list | None = None) -> None:
+    for i in range(n):
+        st.session_state[f"{prefix}_{i}"] = defaults[i] if defaults and i < len(defaults) else PA_EMPTY_SLOT
+
+
+@st.fragment
+def pa_manual_grid_editor() -> None:
+    prefix = f"pa_manual_slot_{roster_key}"
+    picks = pa_slot_pickers(prefix, 22, 6)
+    filled = sum(p != PA_EMPTY_SLOT for p in picks)
+    info_col, clear_col = st.columns([4, 1], vertical_alignment="center")
+    with info_col:
+        st.caption(f"{filled}/22 slots assigned · a driver you place disappears from the other lists, so duplicates are not possible")
+    with clear_col:
+        st.button("Clear all slots", key="pa_manual_clear", use_container_width=True, on_click=pa_clear_slots, args=(prefix, 22))
+    if st.button("Use this starting grid", type="primary", use_container_width=True, key="pa_manual_confirm"):
+        if filled < 22:
+            st.error(f"Please assign all 22 starting positions ({22 - filled} still empty).")
+        else:
+            st.session_state.for1sight_scenario_grid = list(picks)
+            st.rerun()
+
+
+@st.fragment
+def pa_top5_editor() -> None:
+    prefix = f"pa_top5_slot_{roster_key}"
+    picks = pa_slot_pickers(prefix, 5, 5, defaults=list(codes[:5]))
+    if st.button("Fill P6–P22 randomly", type="primary", use_container_width=True, key="pa_top5_confirm"):
+        if any(p == PA_EMPTY_SLOT for p in picks):
+            st.error("Please choose a driver for each of P1–P5.")
+        else:
+            rest = [c for c in codes if c not in picks]
+            st.session_state.for1sight_scenario_grid = list(picks) + [str(c) for c in np.random.default_rng().permutation(rest)]
+            st.rerun()
+
+
 if st.session_state.get("prediction_grid_mode") not in _GRID_MODES:
     st.session_state.prediction_grid_mode = _GRID_MODES[0]
 mode = st.segmented_control("Grid configuration", _GRID_MODES, key="prediction_grid_mode",
@@ -2209,90 +2530,13 @@ if "for1sight_scenario_grid" not in st.session_state:
     st.session_state.for1sight_scenario_grid = None
 
 if mode == "Manual grid":
-    st.markdown("**Assign one unique driver to every starting position**")
-    st.caption(
-        "Choose all 22 drivers first, then submit once. The page will not refresh "
-        "after every individual selection."
-    )
-    selections = []
-    with st.form(key=f"manual_grid_form_v28_{roster_key}"):
-        for row_start in range(0, 22, 6):
-            selector_cols = st.columns(6)
-            for offset, column in enumerate(selector_cols):
-                i = row_start + offset
-                if i >= 22:
-                    continue
-                with column:
-                    with st.container(border=True):
-                        st.markdown(f"**P{i + 1}**")
-                        selected_code = st.selectbox(
-                            f"Driver for P{i + 1}",
-                            ["— Select driver —"] + codes,
-                            format_func=lambda value: (
-                                "— Select driver —"
-                                if value == "— Select driver —"
-                                else display_driver_option(value, driver_lookup)
-                            ),
-                            key=f"manual_grid_simple_v28_{roster_key}_{i}",
-                            label_visibility="collapsed",
-                        )
-                        selections.append(selected_code)
-        submitted_manual_grid = st.form_submit_button(
-            "Use this starting grid",
-            type="primary",
-            use_container_width=True,
-        )
+    st.markdown("**Assign one driver to every starting position**")
+    pa_manual_grid_editor()
 
-    if submitted_manual_grid:
-        if any(x == "— Select driver —" for x in selections):
-            st.error("Please assign all 22 starting positions.")
-        elif len(set(selections)) != 22:
-            st.error("Duplicate drivers detected. Each driver can appear only once.")
-        else:
-            st.session_state.for1sight_scenario_grid = selections
-            st.success("Manual starting grid confirmed.")
-
-elif mode == "Choose P1–P5 + historical fill":
-    st.markdown("**Choose your preferred top-five drivers**")
-    st.caption(
-        "Choose all five positions, then submit once. P6–P22 will be filled "
-        "using historical driver and constructor performance."
-    )
-    top = []
-    with st.form(key=f"top5_grid_form_v28_{roster_key}"):
-        top_cols = st.columns(5)
-        for i in range(5):
-            with top_cols[i]:
-                with st.container(border=True):
-                    st.markdown(f"**P{i + 1}**")
-                    selected_code = st.selectbox(
-                        f"Driver for P{i + 1}",
-                        codes,
-                        index=i,
-                        format_func=lambda value: display_driver_option(value, driver_lookup),
-                        key=f"top5_driver_simple_v28_{roster_key}_{i}",
-                        label_visibility="collapsed",
-                    )
-                    top.append(selected_code)
-        submitted_top_five = st.form_submit_button(
-            "Fill P6–P22 using historical form",
-            type="primary",
-            use_container_width=True,
-        )
-
-    if submitted_top_five:
-        if len(set(top)) != 5:
-            st.error("Please select five different drivers for P1–P5.")
-        else:
-            try:
-                st.session_state.for1sight_scenario_grid = fill_remaining_by_history(
-                    roster_asof.reset_index(drop=True), top
-                )
-                st.success(
-                    "P1–P5 preserved. P6–P22 filled using historical driver and constructor performance."
-                )
-            except Exception as exc:
-                st.error(f"Unable to fill remaining positions: {exc}")
+elif mode == "Choose P1–P5 + random fill":
+    st.markdown("**Choose your top five**")
+    st.caption("P6–P22 are then filled in a random order from the remaining 17 drivers.")
+    pa_top5_editor()
 
 else:
     st.markdown(
@@ -2320,21 +2564,8 @@ if grid:
         grid = None
 
 if grid:
-    pa_card_title("Your starting grid", "confirmed hypothetical order · colours show the constructor")
-    grid_view = st.radio(
-        "Grid view",
-        ["🏁 Track view", "📋 List view"],
-        horizontal=True,
-        key="grid_view_v3",
-        label_visibility="collapsed",
-    )
-    if grid_view.startswith("🏁"):
-        render_staggered_grid(grid, driver_lookup, roster_asof)
-    else:
-        # A single vertical list guarantees P1–P22 remain in numerical order.
-        for index, code in enumerate(grid, start=1):
-            constructor = str(roster_asof.loc[code, "constructor"])
-            render_starting_grid_row(index, code, driver_lookup, constructor)
+    pa_card_title("Your starting grid", "confirmed hypothetical order · reads left to right · colours show the constructor")
+    render_staggered_grid(grid, driver_lookup, roster_asof)
 
     if st.button(
         "Clear starting grid and configure again",
@@ -2450,32 +2681,7 @@ if results_are_current:
     # Podium stage: equal-width blocks on one baseline, P1 tallest (same as Historical Performance)
     render_prediction_podium(lead_result, driver_lookup, roster_asof)
 
-    # Headline KPIs
-    winner_row = lead_result.iloc[0]
-    winner_code = str(winner_row["driver_code"]).upper()
-    winner_name = html.escape(display_driver_name(winner_code, driver_lookup))
-    try:
-        winner_team = html.escape(str(roster_asof.loc[winner_code, "constructor"]))
-    except Exception:
-        winner_team = "Unknown"
-    margin = consensus["rows"][0]["margin"]
-    kpi_cols = st.columns(4, gap="small")
-    with kpi_cols[0]:
-        metric_card("Predicted winner", winner_name, winner_team)
-    with kpi_cols[1]:
-        metric_card("Win-score margin", f"{margin:.1%}", "P1 vs P2 relative score (lead model)")
-    with kpi_cols[2]:
-        metric_card(
-            "Model agreement",
-            f"{consensus['agree']}/{consensus['total']} models",
-            f"name {html.escape(consensus['lead_winner'])} as winner · {consensus['overlap']}/3 podium drivers shared",
-        )
-    with kpi_cols[3]:
-        metric_card(
-            "Winner starts from",
-            f"P{int(winner_row['starting_grid'])}",
-            "Predicted winner's slot on your grid",
-        )
+    render_prediction_kpis(lead_result, consensus, driver_lookup, roster_asof)
 
     section_heading(
         "05",
@@ -2488,36 +2694,24 @@ if results_are_current:
     )
 
     with score_tab:
-        if st.session_state.get("relative_score_model_v28") not in available_models:
-            st.session_state.relative_score_model_v28 = "Gradient Boosting" if "Gradient Boosting" in available_models else available_models[0]
-        _c_m, _c_t = st.columns([3, 1])
-        with _c_m:
-            score_model = st.segmented_control("Model", available_models, key="relative_score_model_v28",
-                                               label_visibility="collapsed") or available_models[0]
+        _c_cap, _c_t = st.columns([4, 1], vertical_alignment="center")
+        with _c_cap:
+            st.caption("Normalised scores sum to 100% across the 22 drivers in each model. They indicate relative "
+                       "ranking strength, not an independent probability of winning. All three charts share one scale.")
         with _c_t:
             score_all = st.toggle("Show all 22", key="relative_score_all_v28")
-        score_result = model_predictions[score_model].sort_values("predicted_rank").reset_index(drop=True)
-        st.caption(
-            "Normalised scores sum to 100% across the 22 drivers. "
-            "They indicate relative ranking strength, not an independent probability of winning."
-        )
-        pa_bar_chart(score_result, "race_win_probability", roster_asof, driver_lookup, score_all, "Relative model score", "pa_score_chart")
+        pa_model_bar_row(model_predictions, available_models, "race_win_probability", "Relative model score",
+                         roster_asof, driver_lookup, score_all, "score")
 
     with probability_tab:
-        if st.session_state.get("winning_probability_model_v28") not in available_models:
-            st.session_state.winning_probability_model_v28 = "Gradient Boosting" if "Gradient Boosting" in available_models else available_models[0]
-        _c_m, _c_t = st.columns([3, 1])
-        with _c_m:
-            probability_model = st.segmented_control("Model", available_models, key="winning_probability_model_v28",
-                                                     label_visibility="collapsed") or available_models[0]
+        _c_cap, _c_t = st.columns([4, 1], vertical_alignment="center")
+        with _c_cap:
+            st.caption("Each model's raw positive-class predict_proba output. Not calibrated, so values need not "
+                       "sum to 100% across drivers. All three charts share one scale.")
         with _c_t:
             prob_all = st.toggle("Show all 22", key="winning_probability_all_v28")
-        probability_result = model_predictions[probability_model].sort_values("raw_win_score", ascending=False).reset_index(drop=True)
-        st.caption(
-            "These values are taken directly from each model's positive-class predict_proba output. "
-            "They are not calibrated and may not sum to 100% across drivers."
-        )
-        pa_bar_chart(probability_result, "raw_win_score", roster_asof, driver_lookup, prob_all, "Model win probability", "pa_prob_chart")
+        pa_model_bar_row(model_predictions, available_models, "raw_win_score", "Model win probability",
+                         roster_asof, driver_lookup, prob_all, "prob")
 
     with consensus_tab:
         st.caption(
@@ -2536,30 +2730,23 @@ if results_are_current:
         "Grid to finish",
         "how each car is predicted to move from its grid slot · biggest movers on the right",
     )
-    sankey_col, insights_col = st.columns([0.62, 0.38], gap="large")
+    sankey_col, insights_col = st.columns([0.58, 0.42], gap="medium")
     with sankey_col:
-        flow_view = st.selectbox(
-            "Drivers shown in flow chart",
-            ["Top 10 predicted finishers", "Top 15 predicted finishers", "All 22 drivers"],
-            index=0,
-            key="start_finish_flow_view_v28",
-        )
-        flow_chart = build_start_to_finish_chart(
-            lead_result, roster_asof, driver_lookup, view=flow_view
-        )
-        if flow_chart is not None:
-            st.plotly_chart(
-                flow_chart,
-                use_container_width=True,
-                config={"displayModeBar": True, "displaylogo": False},
+        with st.container(key="pacard_sankey"):
+            pa_card_title("Starting grid → predicted finish", "all 22 cars · lead model · hover a ribbon for the driver")
+            flow_chart = build_start_to_finish_chart(
+                lead_result, roster_asof, driver_lookup, view="All 22 drivers", compact=True
             )
-        else:
-            st.info("The start-to-finish flow chart could not be generated for this scenario.")
+            if flow_chart is not None:
+                _n_movers = int((pd.to_numeric(lead_result["starting_grid"], errors="coerce")
+                                 != pd.to_numeric(lead_result["predicted_rank"], errors="coerce")).sum())
+                flow_chart.update_layout(height=pa_sankey_h(_n_movers))
+                st.plotly_chart(flow_chart, use_container_width=True, key="pa_sankey",
+                                config={"displayModeBar": False, "displaylogo": False})
+            else:
+                st.info("The start-to-finish flow chart could not be generated for this scenario.")
     with insights_col:
-        render_position_movement_insights(
-            lead_result, roster_asof, driver_lookup,
-            asset_year=TARGET_SEASON_ROSTER,
-        )
+        render_movers_panel(lead_result, roster_asof, driver_lookup)
 
     with st.expander("View complete prediction data", expanded=False):
         table_model = st.selectbox(
@@ -2586,28 +2773,6 @@ if results_are_current:
             hide_index=True,
         )
 
-    section_heading(
-        "07",
-        "Download results",
-        "export the selected model's full prediction and the scenario details as CSV",
-    )
-    export_model = st.selectbox(
-        "Model to export",
-        available_models,
-        index=available_models.index("Gradient Boosting") if "Gradient Boosting" in available_models else 0,
-        key="prediction_export_model_v28",
-    )
-    export = model_predictions[export_model].copy()
-    export.insert(0, "prediction_season", context["prediction_year"])
-    export.insert(1, "historical_event_reference", context["event"])
-    export.insert(2, "historical_seasons_available", context["historical_seasons"])
-    export.insert(3, "model", export_model)
-    st.download_button(
-        "⬇️ Download 2027 race prediction (CSV)",
-        export.to_csv(index=False).encode("utf-8"),
-        file_name=f"for1sight_v28_{_asset_key(export_model)}_prediction_2027.csv",
-        mime="text/csv",
-    )
 
 # ---------------------------------------------------------------------------
 # 08 Model evidence, methodology and artefacts (tabs keep the page short)
@@ -2698,7 +2863,7 @@ with method_tab:
         **Workflow**
         1. Select a Grand Prix event reference from the combined 2024–2026 historical catalogue.
         2. Use the fixed 22-driver lineup from the 2026 warehouse season.
-        3. Configure a hypothetical starting grid manually, through Top-5 + historical fill, or by randomisation.
+        3. Configure a hypothetical starting grid manually, through Top-5 + random fill, or by randomisation.
         4. Generate the eight V2.8 model features using historical records strictly before the 2027 target season.
         5. Run the saved deployment models (Gradient Boosting leads) to rank all 22 drivers.
         6. Review the predicted winner, podium and complete P1–P22 ranking.
@@ -2710,7 +2875,7 @@ with method_tab:
         - Different Grand Prix event categories are not automatically merged just because they may use the same physical circuit; the current warehouse does not provide a separate circuit identifier in the validated schema.
         - The simulator does not use 2027 practice, qualifying or live race information.
         - Relative model scores are for ranking and are not calibrated real-world winning probabilities.
-        - The Top-5 fill method is a historical-performance heuristic, not an ML prediction.
+        - The Top-5 option fills P6–P22 in a random order; the grid itself is a scenario input, not an ML prediction.
         - Historical model evaluation metrics are separate from the interactive 2027 scenario output.
         """
     )
