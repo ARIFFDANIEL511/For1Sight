@@ -1884,8 +1884,26 @@ with st.container(border=True):
         item = all_drivers[index]
         return f"{item['first_name']} {item['last_name']}  ·  {item['team_name']}"
 
-    previous_a = st.session_state.get(f"compare_driver_a_{season}", 0)
-    previous_b = st.session_state.get(f"compare_driver_b_{season}", 1 if len(options) > 1 else 0)
+    # Default match-up: the season's top two in the drivers' championship (not the first two alphabetically).
+    def _default_pair() -> tuple[int, int]:
+        rank = {}
+        for row in load_driver_standings(season) or []:
+            did = str((row.get("Driver") or {}).get("driverId") or "")
+            pos = safe_int(row.get("position"))
+            if did and pos is not None:
+                rank[did] = pos
+        if not rank:  # no standings snapshot: rank by race points instead
+            totals = Counter()
+            for race in races:
+                for res in race.get("Results", []):
+                    totals[driver_id_from_result(res)] += safe_float(res.get("points")) or 0.0
+            rank = {did: i for i, (did, _) in enumerate(totals.most_common(), start=1)}
+        ordered = sorted(options, key=lambda i: rank.get(all_drivers[i]["driver_id"], 999))
+        return (ordered[0], ordered[1]) if len(ordered) > 1 else (0, 0)
+
+    default_a, default_b = _default_pair()
+    previous_a = st.session_state.get(f"compare_driver_a_{season}", default_a)
+    previous_b = st.session_state.get(f"compare_driver_b_{season}", default_b)
     try:
         previous_a = int(previous_a)
     except (ValueError, TypeError):
