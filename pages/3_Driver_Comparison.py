@@ -914,23 +914,23 @@ def _matched_gps_separation(
 def _telemetry_layout(fig: go.Figure, title: str = "", height: int = 250) -> go.Figure:
     """Compact telemetry chart body. Headings are drawn above with panel_head()."""
     fig.update_layout(
-        title=None, height=height, autosize=True, showlegend=False,
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(12,18,28,.88)",
-        font=dict(family="Titillium Web, sans-serif", color="#DCE5F1", size=10),
-        margin=dict(l=52, r=14, t=12, b=40),
+        template="plotly_dark", height=height, autosize=True, showlegend=False,
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family="Titillium Web, sans-serif", color="#DCE5F1", size=12),
+        margin=dict(l=56, r=14, t=12, b=44),
         hovermode="x unified",
         hoverlabel=dict(bgcolor="#172131", bordercolor="#526176",
                         font=dict(family="Titillium Web, sans-serif", color="#FFFFFF", size=11)),
     )
     fig.update_xaxes(
         title="Lap progress (%)", range=[0, 100], gridcolor="rgba(94,112,137,.22)", zeroline=False,
-        showline=True, linecolor="#344258", ticks="outside", tickfont=dict(size=9, color="#AAB7C8"),
-        title_font=dict(size=10, color="#B8C5D6"), title_standoff=2,
+        showline=True, linecolor="#344258", ticks="outside", tickfont=dict(size=11, color="#AAB7C8"),
+        title_font=dict(size=12, color="#B8C5D6"), title_standoff=4,
     )
     fig.update_yaxes(
         gridcolor="rgba(94,112,137,.22)", zerolinecolor="#526176", showline=True, linecolor="#344258",
-        ticks="outside", tickfont=dict(size=9, color="#AAB7C8"), title_font=dict(size=10, color="#B8C5D6"),
-        title_standoff=2,
+        ticks="outside", tickfont=dict(size=11, color="#AAB7C8"), title_font=dict(size=12, color="#B8C5D6"),
+        title_standoff=4,
     )
     return fig
 
@@ -1000,6 +1000,7 @@ def render_race_telemetry_section(
         (i for i, value in enumerate(event_options) if "australian grand prix" in value.casefold()), 0,
     )
 
+    dc_section("Lap selection", "pick a Grand Prix and a lap both drivers completed with validated telemetry", "flag")
     with st.container(border=True):
         filter_cols = st.columns([2, 1, 3], gap="medium")
         with filter_cols[0]:
@@ -1062,135 +1063,48 @@ def render_race_telemetry_section(
     summaries = {code: _telemetry_metric_summary(driver_frames[code]) for code in (code_a, code_b)}
     driver_specs = ((code_a, name_a, color_a, "solid"), (code_b, name_b, color_b, "dash"))
 
-    tab_trace, tab_replay = st.tabs(["Telemetry traces", "Circuit replay"])
+    separation, separation_error = _matched_gps_separation(
+        driver_frames[code_a], driver_frames[code_b], quality, code_a, code_b
+    )
+    sa_, sb_ = summaries[code_a], summaries[code_b]
 
-    # ------------------------------------------------------------------ traces
-    with tab_trace:
-        panel_head("Selected-lap summary", f"{selected_event} · lap {selected_lap}")
-        _telemetry_stat_rows([
-            (code_a, name_a, color_a, summaries[code_a]),
-            (code_b, name_b, color_b, summaries[code_b]),
-        ])
-        pair_legend(name_a, color_a, name_b, color_b, dashed_b=True)
+    def _cmp(label: str, key: str, fmt: str, unit: str, higher_means: str) -> tuple[str, str, str, str]:
+        va, vb = sa_.get(key), sb_.get(key)
+        if va is None or vb is None or pd.isna(va) or pd.isna(vb):
+            return (label, "—", "not recorded for both drivers", "#8EA0B5")
+        diff = float(va) - float(vb)
+        value = f"{fmt.format(va)} · {fmt.format(vb)}"
+        if abs(diff) < 1e-9:
+            return (label, value, f"{html.escape(code_a)} · {html.escape(code_b)} · level", "#8EA0B5")
+        who, col = (code_a, color_a) if diff > 0 else (code_b, color_b)
+        return (label, value, f"<b>{html.escape(who)}</b> {higher_means} by {fmt.format(abs(diff))}{unit}", col)
 
-        # --- build every figure first, then place them in a 2-column grid
-        speed_fig = go.Figure()
-        throttle_fig = go.Figure()
-        brake_fig = go.Figure()
-        rpm_fig = go.Figure()
-        gear_fig = go.Figure()
-        for code, name, color, dash in driver_specs:
-            frame = driver_frames[code]
-            x = frame["progress_pct"]
-            speed_fig.add_trace(go.Scatter(
-                x=x, y=pd.to_numeric(frame["speed_kmh"], errors="coerce"), mode="lines", name=name,
-                line=dict(color=color, width=2.6, dash=dash),
-                customdata=frame[["distance_m", "gear", "rpm"]].to_numpy(),
-                hovertemplate=(f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>Speed: %{{y:.1f}} km/h"
-                               "<br>Distance: %{customdata[0]:.1f} m<br>Gear: %{customdata[1]}"
-                               "<br>RPM: %{customdata[2]:,.0f}<extra></extra>"),
-            ))
-            throttle_fig.add_trace(go.Scatter(
-                x=x, y=pd.to_numeric(frame["throttle_pct"], errors="coerce"), mode="lines", name=name,
-                line=dict(color=color, width=2.2, dash=dash),
-                hovertemplate=f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>Throttle: %{{y:.1f}}%<extra></extra>",
-            ))
-            brake_fig.add_trace(go.Scatter(
-                x=x, y=pd.to_numeric(frame["brake"], errors="coerce"), mode="lines", name=name,
-                line=dict(color=color, width=2.0, dash=dash, shape="hv"),
-                hovertemplate=(f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%"
-                               "<br>Brake state: %{y:.0f} (1 = on, 0 = off)<extra></extra>"),
-            ))
-            rpm_fig.add_trace(go.Scatter(
-                x=x, y=pd.to_numeric(frame["rpm"], errors="coerce"), mode="lines", name=name,
-                line=dict(color=color, width=2.1, dash=dash),
-                hovertemplate=f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>RPM: %{{y:,.0f}}<extra></extra>",
-            ))
-            gear_fig.add_trace(go.Scatter(
-                x=x, y=pd.to_numeric(frame["gear"], errors="coerce"), mode="lines", name=name,
-                line=dict(color=color, width=2.0, dash=dash, shape="hv"),
-                hovertemplate=f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>Gear: %{{y:.0f}}<extra></extra>",
-            ))
+    # ------------------------------------------------------------------ 1. lap summary KPIs
+    dc_section("Lap summary", f"{selected_event} · lap {selected_lap} · {code_a} first, {code_b} second", "points")
+    kpis = [
+        _cmp("Top speed (km/h)", "top_speed", "{:.1f}", " km/h", "faster"),
+        _cmp("Average speed (km/h)", "average_speed", "{:.1f}", " km/h", "faster"),
+        _cmp("Average throttle (%)", "average_throttle", "{:.1f}", " pts", "more throttle"),
+        _cmp("Time on the brakes (%)", "braking_pct", "{:.1f}", " pts", "braked more"),
+        _cmp("Max RPM", "maximum_rpm", "{:,.0f}", " rpm", "higher"),
+    ]
+    if not separation_error and separation is not None and not separation.empty:
+        kpis.append(("GPS separation (m)", f"{float(separation['separation_m'].mean()):.0f} avg",
+                     f"median {float(separation['separation_m'].median()):.0f} · max {float(separation['separation_m'].max()):.0f} m apart",
+                     "#F4C95D"))
+    dc_kpis(kpis[:3])
+    dc_kpis(kpis[3:])
 
-        _telemetry_layout(speed_fig, height=250)
-        speed_fig.update_yaxes(title="km/h", rangemode="tozero")
-        _telemetry_layout(throttle_fig, height=250)
-        throttle_fig.update_yaxes(title="Throttle (%)", range=[0, 105], dtick=25)
-        _telemetry_layout(brake_fig, height=250)
-        brake_fig.update_yaxes(title="Brake", range=[-0.1, 1.15], tickvals=[0, 1], ticktext=["Off", "On"])
-        _telemetry_layout(gear_fig, height=250)
-        gear_fig.update_yaxes(title="Gear", range=[0.5, 8.5], tickvals=list(range(1, 9)), dtick=1)
-        _telemetry_layout(rpm_fig, height=250)
-        rpm_fig.update_yaxes(title="RPM")
-
-        separation, separation_error = _matched_gps_separation(
-            driver_frames[code_a], driver_frames[code_b], quality, code_a, code_b
-        )
-
-        row1 = st.columns(2, gap="small")
-        with row1[0]:
-            panel_head("Speed profile", f"{code_a} vs {code_b} · km/h")
-            render_plotly_chart(speed_fig)
-        with row1[1]:
-            panel_head("Throttle application", "accelerator input")
-            render_plotly_chart(throttle_fig)
-
-        row2 = st.columns(2, gap="small")
-        with row2[0]:
-            panel_head("Braking zones", "recorded on / off state")
-            render_plotly_chart(brake_fig)
-        with row2[1]:
-            panel_head("Gear selection", "recorded gear")
-            render_plotly_chart(gear_fig)
-
-        row3 = st.columns(2, gap="small")
-        with row3[0]:
-            panel_head("Engine RPM", "engine speed")
-            render_plotly_chart(rpm_fig)
-        with row3[1]:
-            if separation_error:
-                panel_head("GPS separation", "matched lap progress")
-                st.info(separation_error)
-                st.caption("Requires both Gold track-map quality flags and enough overlapping GPS x/y samples.")
-            else:
-                mean_sep = float(separation["separation_m"].mean())
-                median_sep = float(separation["separation_m"].median())
-                p95_sep = float(separation["separation_m"].quantile(.95))
-                max_sep = float(separation["separation_m"].max())
-                panel_head("GPS separation",
-                           f"mean {mean_sep:.1f} m · median {median_sep:.1f} m · P95 {p95_sep:.1f} m · max {max_sep:.1f} m")
-                dev_fig = go.Figure()
-                dev_fig.add_trace(go.Scatter(
-                    x=separation["progress_pct"], y=separation["separation_m"], mode="lines",
-                    name=f"{code_a}–{code_b}", line=dict(color="#F4C95D", width=2.4),
-                    fill="tozeroy", fillcolor="rgba(244,201,93,.12)",
-                    hovertemplate="Lap progress: %{x:.1f}%<br>Separation: %{y:.1f} m<extra></extra>",
-                ))
-                dev_fig.add_hline(y=mean_sep, line_dash="dash", line_color="#DCE3ED", line_width=1)
-                _telemetry_layout(dev_fig, height=250)
-                dev_fig.update_yaxes(title="metres", rangemode="tozero")
-                render_plotly_chart(dev_fig)
-
-    # ------------------------------------------------------------------ replay
-    with tab_replay:
-        ctrl = st.columns([1, 4], gap="small")
-        with ctrl[0]:
-            replay_speed = st.selectbox(
-                "REPLAY SPEED", [0.5, 1.0, 2.0], index=1, format_func=lambda value: f"{value:g}×",
-                key=f"telemetry_replay_speed_{season}_{code_a}_{code_b}_{selected_pair['event_slug']}_{selected_lap}",
-            )
-        with ctrl[1]:
-            st.markdown(
-                "<div class='f1-muted' style='padding-top:1.55rem'>Animated driver positions on the GPS reference track · "
-                "colour-coded matched-progress separation · drivers aligned by normalised lap progress, not session clock.</div>",
-                unsafe_allow_html=True,
-            )
-        map_quality_a = _audit_flag_for_driver(quality, code_a, "track_map_usable")
-        map_quality_b = _audit_flag_for_driver(quality, code_b, "track_map_usable")
-        replay_profiles = {
-            code: _telemetry_numeric_profile(driver_frames[code], ("x", "y", "speed_kmh", "throttle_pct", "brake", "gear", "rpm"))
-            for code in (code_a, code_b)
-        }
+    # ------------------------------------------------------------------ 2. circuit replay (fixed 0.5x speed)
+    dc_section("Circuit replay", "both cars on the GPS track at matched lap progress · played at 0.5× speed", "radar")
+    map_quality_a = _audit_flag_for_driver(quality, code_a, "track_map_usable")
+    map_quality_b = _audit_flag_for_driver(quality, code_b, "track_map_usable")
+    replay_profiles = {
+        code: _telemetry_numeric_profile(driver_frames[code], ("x", "y", "speed_kmh", "throttle_pct", "brake", "gear", "rpm"))
+        for code in (code_a, code_b)
+    }
+    with st.container(key="dccard_replay"):
+        dc_card_title("Interactive replay", "press ▶ Play · drag the slider to scrub · colour = distance between the cars (m)")
         if map_quality_a is not True or map_quality_b is not True:
             st.warning("Interactive replay is disabled because Gold does not confirm track-map quality for both drivers.")
         else:
@@ -1198,11 +1112,94 @@ def render_race_telemetry_section(
                 replay_fig = build_interactive_track_replay(
                     replay_profiles[code_a], replay_profiles[code_b],
                     code_a=code_a, code_b=code_b, name_a=name_a, name_b=name_b,
-                    color_a=color_a, color_b=color_b, playback_speed=float(replay_speed), frame_count=120,
+                    color_a=color_a, color_b=color_b, playback_speed=0.5, frame_count=120,
                 )
                 render_plotly_chart(replay_fig, scroll_zoom=True, extra_height=40)
             except ValueError as exc:
                 st.info(f"Interactive replay is unavailable for this lap: {exc}")
+
+    # ------------------------------------------------------------------ 3. telemetry traces
+    dc_section("Telemetry traces", f"{code_a} solid · {code_b} dashed · plotted against lap progress", "trend")
+    speed_fig, throttle_fig, brake_fig, rpm_fig, gear_fig = (go.Figure() for _ in range(5))
+    for code, name, color, dash in driver_specs:
+        frame = driver_frames[code]
+        x = frame["progress_pct"]
+        speed_fig.add_trace(go.Scatter(
+            x=x, y=pd.to_numeric(frame["speed_kmh"], errors="coerce"), mode="lines", name=name,
+            line=dict(color=color, width=2.6, dash=dash),
+            customdata=frame[["distance_m", "gear", "rpm"]].to_numpy(),
+            hovertemplate=(f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>Speed: %{{y:.1f}} km/h"
+                           "<br>Distance: %{customdata[0]:.1f} m<br>Gear: %{customdata[1]}"
+                           "<br>RPM: %{customdata[2]:,.0f}<extra></extra>"),
+        ))
+        throttle_fig.add_trace(go.Scatter(
+            x=x, y=pd.to_numeric(frame["throttle_pct"], errors="coerce"), mode="lines", name=name,
+            line=dict(color=color, width=2.2, dash=dash),
+            hovertemplate=f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>Throttle: %{{y:.1f}}%<extra></extra>",
+        ))
+        brake_fig.add_trace(go.Scatter(
+            x=x, y=pd.to_numeric(frame["brake"], errors="coerce"), mode="lines", name=name,
+            line=dict(color=color, width=2.0, dash=dash, shape="hv"),
+            hovertemplate=(f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%"
+                           "<br>Brake state: %{y:.0f} (1 = on, 0 = off)<extra></extra>"),
+        ))
+        rpm_fig.add_trace(go.Scatter(
+            x=x, y=pd.to_numeric(frame["rpm"], errors="coerce"), mode="lines", name=name,
+            line=dict(color=color, width=2.1, dash=dash),
+            hovertemplate=f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>RPM: %{{y:,.0f}}<extra></extra>",
+        ))
+        gear_fig.add_trace(go.Scatter(
+            x=x, y=pd.to_numeric(frame["gear"], errors="coerce"), mode="lines", name=name,
+            line=dict(color=color, width=2.0, dash=dash, shape="hv"),
+            hovertemplate=f"<b>{name}</b><br>Lap progress: %{{x:.1f}}%<br>Gear: %{{y:.0f}}<extra></extra>",
+        ))
+    trace_h = 300
+    _telemetry_layout(speed_fig, height=trace_h)
+    speed_fig.update_yaxes(title="km/h", rangemode="tozero")
+    _telemetry_layout(throttle_fig, height=trace_h)
+    throttle_fig.update_yaxes(title="Throttle (%)", range=[0, 105], dtick=25)
+    _telemetry_layout(brake_fig, height=trace_h)
+    brake_fig.update_yaxes(title="Brake", range=[-0.1, 1.15], tickvals=[0, 1], ticktext=["Off", "On"])
+    _telemetry_layout(gear_fig, height=trace_h)
+    gear_fig.update_yaxes(title="Gear", range=[0.5, 8.5], tickvals=list(range(1, 9)), dtick=1)
+    _telemetry_layout(rpm_fig, height=trace_h)
+    rpm_fig.update_yaxes(title="RPM")
+
+    pairs = [
+        (("speed", "Speed profile", "km/h through the lap", speed_fig), ("throttle", "Throttle application", "accelerator input (%)", throttle_fig)),
+        (("brake", "Braking zones", "recorded on / off state", brake_fig), ("gear", "Gear selection", "recorded gear", gear_fig)),
+    ]
+    for left, right in pairs:
+        cols = st.columns(2, gap="medium")
+        for col, (key, title, sub, fig) in zip(cols, (left, right)):
+            with col:
+                with st.container(key=f"dccard_tele_{key}"):
+                    dc_card_title(title, sub)
+                    st.plotly_chart(fig, width="stretch", key=f"dc_tele_{key}", config={"displaylogo": False, "displayModeBar": "hover"})
+    cols = st.columns(2, gap="medium")
+    with cols[0]:
+        with st.container(key="dccard_tele_rpm"):
+            dc_card_title("Engine RPM", "engine speed")
+            st.plotly_chart(rpm_fig, width="stretch", key="dc_tele_rpm", config={"displaylogo": False, "displayModeBar": "hover"})
+    with cols[1]:
+        with st.container(key="dccard_tele_sep"):
+            if separation_error:
+                dc_card_title("GPS separation", "matched lap progress")
+                st.info(separation_error)
+            else:
+                mean_sep = float(separation["separation_m"].mean())
+                dc_card_title("GPS separation", f"metres between the two cars · dashed = mean {mean_sep:.0f} m")
+                dev_fig = go.Figure()
+                dev_fig.add_trace(go.Scatter(
+                    x=separation["progress_pct"], y=separation["separation_m"], mode="lines",
+                    name=f"{code_a}–{code_b}", line=dict(color="#F4C95D", width=2.2),
+                    fill="tozeroy", fillcolor="rgba(244,201,93,.12)",
+                    hovertemplate="Lap progress: %{x:.1f}%<br>Separation: %{y:.1f} m<extra></extra>",
+                ))
+                dev_fig.add_hline(y=mean_sep, line=dict(dash="dash", color="#DCE3ED", width=1))
+                _telemetry_layout(dev_fig, height=trace_h)
+                dev_fig.update_yaxes(title="metres", rangemode="tozero")
+                st.plotly_chart(dev_fig, width="stretch", key="dc_tele_sep", config={"displaylogo": False, "displayModeBar": "hover"})
 
     # ------------------------------------------------------------------ notes
     methods = sorted({
@@ -1230,12 +1227,12 @@ def render_circuit_performance_tab(
     color_b: str,
 ) -> None:
     """Compact HDFS telemetry and circuit replay dashboard."""
-    st.markdown(
-        "<div class='circuit-hero'><div class='circuit-eyebrow'>For1Sight / Track Intelligence</div>"
-        "<div class='circuit-hero-title'>Circuit Performance</div>"
-        "<div class='circuit-hero-subtitle'>Race telemetry and interactive circuit replay · compare two drivers at the selected Grand Prix</div></div>",
-        unsafe_allow_html=True,
-    )
+    st.markdown(DC_CSS, unsafe_allow_html=True)
+    # Teammates share a team colour: give driver B a clearly different (white) trace so the lines can be told apart.
+    ra, ga_, ba = hex_rgb(color_a)
+    rb, gb_, bb = hex_rgb(color_b)
+    if ((ra - rb) ** 2 + (ga_ - gb_) ** 2 + (ba - bb) ** 2) ** 0.5 < 140:
+        color_b = "#EEF2F8"
     render_race_telemetry_section(season, driver_a, driver_b, color_a, color_b)
 
 
