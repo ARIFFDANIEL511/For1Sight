@@ -22,6 +22,11 @@ import requests
 import streamlit as st
 
 st.set_page_config(page_title="Driver Comparison | For1Sight", page_icon="🏁", layout="wide")
+try:
+    from for1sight_shared import apply_sidebar_width
+    apply_sidebar_width()
+except ImportError:
+    pass
 
 ROOT = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "pages" else Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:

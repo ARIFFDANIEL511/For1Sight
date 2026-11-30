@@ -14,6 +14,11 @@ import streamlit.components.v1 as components
 from pathlib import Path
 
 st.set_page_config(page_title="Driver Statistics | For1Sight", layout="wide")
+try:
+    from for1sight_shared import apply_sidebar_width
+    apply_sidebar_width()
+except ImportError:
+    pass
 
 # ==========================================
 # CUSTOM CSS FOR COMPACT METRICS & UI
@@ -145,7 +150,7 @@ def load_warehouse_results():
 
 results_df = load_warehouse_results()
 
-def calculate_driver_ratings(driver_last_name, season=2024):
+def calculate_driver_ratings(driver_last_name, season=2024, career_starts=None):
     if results_df.empty: return {'Pace': 80, 'Qualifying': 80, 'Racecraft': 80, 'Consistency': 85, 'Experience': 75, 'Overall': 80}
     d_df = results_df[results_df['driver_name'].str.contains(driver_last_name, case=False, na=False)].copy()
     if 'year' in d_df.columns: d_df = d_df[d_df['year'] == int(season)]
@@ -164,7 +169,8 @@ def calculate_driver_ratings(driver_last_name, season=2024):
     qualifying = max(55, min(99, int(100 - (avg_grid * 2.3))))
     racecraft = max(55, min(99, int(75 + (pos_delta * 3.5))))
     consistency = max(55, min(99, int(finish_rate)))
-    experience = max(55, min(99, int(65 + (total_races * 1.5))))
+    # Experience = career Grand Prix starts up to this season (55 at debut -> 99 at 300+ starts); old season-count heuristic only as fallback
+    experience = experience_rating(career_starts) if career_starts is not None else max(55, min(99, int(65 + (total_races * 1.5))))
     overall = int(np.mean([pace, qualifying, racecraft, consistency, experience]))
     return {'Pace': pace, 'Qualifying': qualifying, 'Racecraft': racecraft, 'Consistency': consistency, 'Experience': experience, 'Overall': overall}
 
@@ -2168,7 +2174,7 @@ def tp_results_frame(season):
                 "round": rnd, "race": race.get("raceName", f"Round {rnd}"), "date": race.get("date", ""),
                 "country": loc.get("country", ""), "locality": loc.get("locality", ""), "circuit": circ.get("circuitName", ""),
                 "lat": _tp_float(loc.get("lat"), np.nan), "lon": _tp_float(loc.get("long"), np.nan),
-                "code": str(drv.get("code") or str(drv.get("familyName", ""))[:3]).upper(),
+                "code": str(drv.get("code") or str(drv.get("familyName", ""))[:3]).upper(), "driver_id": drv.get("driverId", ""),
                 "given": drv.get("givenName", ""), "family": drv.get("familyName", ""), "number": drv.get("permanentNumber") or res.get("number", ""),
                 "team": con.get("name", ""), "grid": _tp_int(res.get("grid"), 0) or 0,
                 "pos": _tp_int(res.get("position")), "classified": ptxt.isdigit(), "ptext": ptxt,
@@ -2545,7 +2551,7 @@ def tp_points_per_round(team_name, season, res, sprints, main):
                              textfont=dict(size=12, color="#EEF2F8"), hoverinfo="skip", showlegend=False))
     avg = float(totals.mean()) if len(totals) else 0
     fig.add_hline(y=avg, line=dict(color="rgba(238,242,248,.45)", width=1.5, dash="dash"))
-    fig.add_annotation(x=1, xref="paper", y=avg, text=f"avg {avg:.1f}", xanchor="right", yanchor="bottom", showarrow=False,
+    fig.add_annotation(x=0, xref="paper", y=avg, text=f"avg {avg:.1f}", xanchor="left", yanchor="bottom", showarrow=False,
                        font=dict(size=11, color="#C9D3E1"))
     tp_style(fig, 330, legend=True)
     fig.update_layout(barmode="stack", bargap=0.28, margin=dict(l=8, r=8, t=34, b=8), legend=dict(traceorder="normal"))
@@ -2665,7 +2671,7 @@ def tp_duel(team_name, season, res, quali, sprints, main):
             tp_style(fig, TP_PAIR_H)
             fig.update_layout(margin=dict(l=8, r=12, t=8, b=8))
             fig.update_yaxes(title="Gap (s)", range=[-lim * 1.08, lim * 1.08])
-            fig.update_xaxes(categoryorder="array", categoryarray=x, tickangle=0, tickfont=dict(size=10.5))
+            fig.update_xaxes(categoryorder="array", categoryarray=x, tickangle=-55, tickfont=dict(size=10.5))
             tp_show(fig, "tp_quali_gap")
 
 
@@ -2779,6 +2785,465 @@ def render_team_page(team_name, teams, season):
 
     tp_section("Where they scored", "points by Grand Prix around the calendar", "globe")
     tp_where_scored(team_name, season, res, sprints)
+    st.markdown('<div class="tp-note" style="margin-top:1rem">Sources: Jolpica (Ergast-compatible) race, qualifying and sprint results '
+                'cached in for1sight_warehouse.</div>', unsafe_allow_html=True)
+
+
+# =====================================================================
+# DRIVER PAGE (lower half redesign): season trend, points & championship,
+# Saturday vs Sunday, qualifying vs teammate, where he scored
+# =====================================================================
+DR_CAREER_FILE = "driver_career_starts.json"
+
+
+def _dr_points_table(season):
+    """{family: [points per round incl. sprint]} and the ordered round list."""
+    res = tp_results_frame(season)
+    if res.empty:
+        return {}, []
+    rounds = sorted(res["round"].unique())
+    idx = {r: i for i, r in enumerate(rounds)}
+    table = {}
+    for fam, rnd, pts in res[["family", "round", "points"]].itertuples(index=False):
+        table.setdefault(fam, [0.0] * len(rounds))[idx[rnd]] += float(pts)
+    spr = tp_sprint_frame(season)
+    for fam, rnd, pts in (spr[["driver", "round", "points"]].itertuples(index=False) if not spr.empty else []):
+        if rnd in idx:
+            table.setdefault(fam, [0.0] * len(rounds))[idx[rnd]] += float(pts)
+    return table, rounds
+
+
+def _dr_jolpica_count(path):
+    res = requests.get(f"https://api.jolpi.ca/ergast/f1/{path}", params={"limit": 1}, timeout=10)
+    res.raise_for_status()
+    return int(res.json()["MRData"]["total"])
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def career_starts_until(driver_id, season):
+    """Career Grand Prix entries up to the end of `season`.
+
+    All-time total and the per-season counts for later seasons come from Jolpica (a few tiny requests),
+    cached in for1sight_warehouse/driver_career_starts.json and refreshed weekly; offline, the cache is used.
+    """
+    if not driver_id:
+        return None
+    path = WAREHOUSE_DIR / DR_CAREER_FILE
+    try:
+        cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    except (OSError, ValueError):
+        cache = {}
+    entry = cache.get(driver_id) or {}
+    stale = (pd.Timestamp.now() - pd.Timestamp(entry.get("fetched", "2000-01-01"))).days >= 7
+    later_years = list(range(int(season) + 1, TP_LATEST_SEASON + 1))
+    need = stale or "total" not in entry or any(str(y) not in entry.get("per_season", {}) for y in later_years)
+    if need:
+        try:
+            per = dict(entry.get("per_season", {})) if not stale else {}
+            entry = {"total": _dr_jolpica_count(f"drivers/{driver_id}/results.json"), "fetched": pd.Timestamp.now().strftime("%Y-%m-%d")}
+            for y in later_years:
+                per[str(y)] = _dr_jolpica_count(f"{y}/drivers/{driver_id}/results.json")
+            entry["per_season"] = per
+            cache[driver_id] = entry
+            try:
+                path.write_text(json.dumps(cache, indent=1, sort_keys=True), encoding="utf-8")
+            except OSError:
+                pass
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            if "total" not in entry:
+                return None
+    later = sum(int(entry.get("per_season", {}).get(str(y), 0)) for y in later_years)
+    return max(int(entry["total"]) - later, 0)
+
+
+def experience_rating(starts):
+    """55 for a debutant, rising linearly to 99 at 300 career starts."""
+    return int(round(55 + 44 * min(max(starts, 0), 300) / 300))
+
+
+def _dr_driver_rows(season, family):
+    res = tp_results_frame(season)
+    return res[res["family"] == family].sort_values("round") if not res.empty else res
+
+
+def dr_season_trend(season, driver, teammate, color):
+    res = tp_results_frame(season)
+    me = _dr_driver_rows(season, driver["last_name"])
+    if me.empty:
+        st.info("No race results for this driver this season yet.")
+        return
+    cal = res.drop_duplicates("round").sort_values("round")
+    labels = [tp_race_code(n, c) for n, c in zip(cal["race"], cal["country"])]
+    code_of = dict(zip(cal["round"], labels))
+    field = int(res.groupby("round").size().max())
+    floor = field + 2  # DNF row sits clearly below the last position
+    fig = go.Figure()
+    mate = _dr_driver_rows(season, teammate["last_name"]) if teammate else pd.DataFrame()
+    if not mate.empty:
+        mc = mate[mate["classified"]]
+        fig.add_trace(go.Scatter(x=[code_of[r] for r in mc["round"]], y=mc["pos"], mode="lines+markers", name=f"{mate['code'].iloc[0]} · teammate",
+                                 line=dict(color="rgba(200,210,225,.55)", width=1.6, dash="dot"), marker=dict(size=6, color="rgba(200,210,225,.7)"),
+                                 connectgaps=True, customdata=mc["race"], hovertemplate="%{customdata}<br>Teammate P%{y}<extra></extra>"))
+    cls = me[me["classified"]]
+    fig.add_trace(go.Scatter(x=[code_of[r] for r in cls["round"]], y=cls["pos"], mode="lines+markers", name=f"{me['code'].iloc[0]}",
+                             line=dict(color=color, width=3.5), marker=dict(size=9, color=color, line=dict(width=2, color=TP_SURFACE)),
+                             connectgaps=True,
+                             customdata=[[r, g or "PL", "" if re.match(r"(?i)^(finished|lapped|\+\d+ laps?)$", str(stt)) else f"<br>classified, but retired ({stt})"]
+                                         for r, g, stt in zip(cls["race"], cls["grid"], cls["status"])],
+                             hovertemplate="%{customdata[0]}<br><b>P%{y}</b> · started P%{customdata[1]}%{customdata[2]}<extra></extra>"))
+    pod = cls[cls["pos"] <= 3]
+    if not pod.empty:
+        fig.add_trace(go.Scatter(x=[code_of[r] for r in pod["round"]], y=pod["pos"], mode="markers", name="Podium",
+                                 marker=dict(size=14, color="#F5C542", line=dict(width=2, color=TP_SURFACE)),
+                                 customdata=pod["race"], hovertemplate="%{customdata}<br>Podium · P%{y}<extra></extra>"))
+    out = me[~me["classified"]]
+    if not out.empty:
+        fig.add_trace(go.Scatter(x=[code_of[r] for r in out["round"]], y=[floor] * len(out), mode="markers", name="Retired",
+                                 marker=dict(symbol="x", size=13, color=TP_RED, line=dict(width=1.5, color="#FFFFFF")),
+                                 customdata=[[r, s, l] for r, s, l in zip(out["race"], out["status"], out["laps"])],
+                                 hovertemplate="%{customdata[0]}<br>Retired: %{customdata[1]} (lap %{customdata[2]})<extra></extra>"))
+    tp_style(fig, 380, legend=True)
+    fig.update_layout(margin=dict(l=8, r=12, t=34, b=8))
+    ticks = [1, 3, 5, 10, 15, 20] + ([floor] if not out.empty else [])
+    fig.update_yaxes(autorange=False, range=[floor + 0.7, 0.4], tickmode="array", tickvals=ticks,
+                     ticktext=[f"P{t}" for t in ticks[:-1]] + (["DNF"] if not out.empty else [f"P{ticks[-1]}"]), title=None)
+    fig.update_xaxes(categoryorder="array", categoryarray=labels, tickangle=0, tickfont=dict(size=11))
+    tp_show(fig, "dr_trend")
+
+
+def dr_results_strip(season, driver, teammate, color):
+    res = tp_results_frame(season)
+    cal = res.drop_duplicates("round").sort_values("round")
+    head = "".join(f'<th title="Round {r} · {html.escape(n, quote=True)}">{html.escape(tp_race_code(n, c))}</th>'
+                   for r, n, c in zip(cal["round"], cal["race"], cal["country"]))
+    body = []
+    for drv, dc in ((driver, color), (teammate, _lighten(color, 0.45))):
+        if not drv:
+            continue
+        d = _dr_driver_rows(season, drv["last_name"]).set_index("round")
+        if d.empty:
+            continue
+        cells = []
+        for rnd in cal["round"]:
+            if rnd not in d.index:
+                cells.append('<td class="abs">·</td>')
+                continue
+            r = d.loc[rnd]
+            tip = html.escape(f"{r['race']}: started P{r['grid'] or 'L'}, " + (f"finished P{int(r['pos'])}" if r["classified"] else f"retired ({r['status']})")
+                              + f" · {r['points']:g} pts", quote=True)
+            if not r["classified"]:
+                cells.append(f'<td class="dnf" title="{tip}">✕</td>')
+                continue
+            p = int(r["pos"])
+            c = "win" if p == 1 else "pod" if p == 2 else "p3" if p == 3 else "pts" if r["points"] > 0 else "nopts"
+            cells.append(f'<td class="{c}" title="{tip}">{p}</td>')
+        tag = "" if drv is driver else ' <small style="color:#8EA0B5;font-weight:600">teammate</small>'
+        body.append(f'<tr><td class="lbl"><b style="--dc:{dc}">{html.escape(d["code"].iloc[0])}</b>{tag}</td>{"".join(cells)}</tr>')
+    st.markdown(f'<div class="tp-grid"><table><tr><th></th>{head}</tr>{"".join(body)}</table>'
+                '<div class="tp-legend"><span><i style="background:#F5C542"></i>Win</span><span><i style="background:#BFC8D4"></i>P2</span>'
+                '<span><i style="background:#D08A52"></i>P3</span><span><i style="background:rgba(46,204,113,.42)"></i>Points</span>'
+                '<span><i style="background:rgba(148,163,184,.16)"></i>No points</span><span><i style="background:rgba(240,90,103,.32)"></i>✕ Retired</span>'
+                '<span>· hover a cell for details</span></div></div>', unsafe_allow_html=True)
+
+
+def dr_points_per_weekend(season, driver, color):
+    res = tp_results_frame(season)
+    me = _dr_driver_rows(season, driver["last_name"])
+    cal = res.drop_duplicates("round").sort_values("round")
+    labels = [tp_race_code(n, c) for n, c in zip(cal["race"], cal["country"])]
+    gp = np.array([float(me.loc[me["round"] == r, "points"].sum()) for r in cal["round"]])
+    spr = tp_sprint_frame(season)
+    sp = np.array([float(spr.loc[(spr["round"] == r) & (spr["driver"] == driver["last_name"]), "points"].sum()) for r in cal["round"]]) \
+        if not spr.empty else np.zeros(len(cal))
+    total = gp + sp
+    if total.sum() <= 0:
+        st.markdown('<div class="tp-board" style="justify-content:center;text-align:center;color:#9AA8BA">No points scored this season yet.</div>',
+                    unsafe_allow_html=True)
+        return
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=labels, y=gp, name="Grand Prix", marker=dict(color=color, line=dict(width=1, color=TP_SURFACE)),
+                         customdata=list(cal["race"]), hovertemplate="<b>Grand Prix</b> · %{customdata}<br>%{y:g} pts<extra></extra>"))
+    if sp.sum() > 0:
+        fig.add_trace(go.Bar(x=labels, y=sp, name="Sprint",
+                             marker=dict(color="rgba(238,242,248,.78)", line=dict(width=1, color=TP_SURFACE), pattern=dict(shape="/", fgcolor=color, size=7)),
+                             customdata=list(cal["race"]), hovertemplate="<b>Sprint</b> · %{customdata}<br>%{y:g} pts<extra></extra>"))
+    fig.add_trace(go.Scatter(x=labels, y=total, mode="text", text=[f"{v:g}" if v else "" for v in total], textposition="top center",
+                             textfont=dict(size=11, color="#EEF2F8"), hoverinfo="skip", showlegend=False))
+    avg = float(total.mean())
+    fig.add_hline(y=avg, line=dict(color="rgba(238,242,248,.45)", width=1.5, dash="dash"))
+    fig.add_annotation(x=0, xref="paper", y=avg, text=f"avg {avg:.1f}", xanchor="left", yanchor="bottom", showarrow=False,
+                       font=dict(size=11, color="#C9D3E1"))
+    tp_style(fig, TP_PAIR_H, legend=True)
+    fig.update_layout(barmode="stack", bargap=0.28, margin=dict(l=8, r=8, t=34, b=8), legend=dict(traceorder="normal"))
+    fig.update_xaxes(categoryorder="array", categoryarray=labels, tickangle=-55, tickfont=dict(size=10.5))
+    fig.update_yaxes(title="Points", range=[0, max(total.max() * 1.15, 1)])
+    tp_show(fig, "dr_points_weekend")
+
+
+def dr_championship_position(season, driver, color):
+    table, rounds = _dr_points_table(season)
+    fam = driver["last_name"]
+    if fam not in table or not rounds:
+        st.info("Championship data unavailable.")
+        return
+    cum = {f: np.cumsum(v) for f, v in table.items()}
+    ranks = []
+    for i in range(len(rounds)):
+        ordered = sorted(cum, key=lambda f: (-cum[f][i], f))
+        ranks.append(ordered.index(fam) + 1)
+    res = tp_results_frame(season)
+    cal = res.drop_duplicates("round").set_index("round")
+    names = [cal.loc[r, "race"] for r in rounds]
+    n = len(rounds)
+    x = list(range(1, n + 1))
+    lo, hi = min(ranks), max(ranks)
+    base = hi + 0.6
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=x, y=[base] * n, mode="lines", line=dict(width=0, color=color, shape="hv"), hoverinfo="skip", showlegend=False))
+    fig.add_trace(go.Scatter(x=x, y=ranks, mode="lines+markers", line=dict(color=color, width=4, shape="hv"), fill="tonexty",
+                             fillcolor=_tp_rgba(color, 0.16), marker=dict(size=8, color=color, line=dict(width=2, color=TP_SURFACE)),
+                             customdata=[[nm, c] for nm, c in zip(names, cum[fam])],
+                             hovertemplate="After %{customdata[0]}<br><b>P%{y}</b> · %{customdata[1]:g} pts<extra></extra>", showlegend=False))
+    lead = [xi for xi, r in zip(x, ranks) if r == 1]
+    if lead:
+        fig.add_trace(go.Scatter(x=lead, y=[1] * len(lead), mode="markers", marker=dict(symbol="star", size=15, color="#F5C542",
+                                                                                         line=dict(width=1, color=TP_SURFACE)),
+                                 hovertemplate="Leading the championship after round %{x}<extra></extra>", showlegend=False))
+    changes = [i for i in range(1, n) if ranks[i] != ranks[i - 1]]
+    if len(changes) > 6:
+        first_best = next(i for i in range(n) if ranks[i] == lo)
+        changes = sorted({first_best, n - 1} - {0})
+    for i in changes:
+        up = ranks[i] < ranks[i - 1]
+        fig.add_annotation(x=x[i], y=ranks[i], text=f"<b>P{ranks[i]}</b> after R{x[i]}", showarrow=False, yshift=-18 if up else 18,
+                           xanchor="center", font=dict(size=11, color=TP_GREEN if up else TP_RED))
+    fig.add_annotation(x=x[0], y=ranks[0], text=f"Start P{ranks[0]}", showarrow=False, yshift=18, xanchor="left",
+                       font=dict(size=11, color="#9AA8BA"))
+    tp_style(fig, TP_PAIR_H)
+    fig.update_layout(margin=dict(l=8, r=18, t=12, b=8))
+    step = 1 if hi - lo <= 10 else 2
+    fig.update_yaxes(autorange=False, range=[base, max(lo - 0.7, 0.3)], tickmode="array", tickvals=list(range(lo, hi + 1, step)),
+                     ticktext=[f"P{p}" for p in range(lo, hi + 1, step)], title=None)
+    fig.update_xaxes(title="Round", dtick=1 if n <= 12 else 2, range=[0.5, n + 0.9])
+    tp_show(fig, "dr_champ_pos")
+
+
+def dr_grid_finish(season, driver, color):
+    res = tp_results_frame(season)
+    me = _dr_driver_rows(season, driver["last_name"])
+    cal = res.drop_duplicates("round").sort_values("round")
+    labels = [tp_race_code(n, c) for n, c in zip(cal["race"], cal["country"])]
+    code_of = dict(zip(cal["round"], labels))
+    field = int(res.groupby("round").size().max())
+    floor = field + 2  # DNF row sits clearly below the last position
+    fig = go.Figure()
+    gained = []
+    for r in me.itertuples(index=False):
+        if not r.grid:
+            continue
+        end = r.pos if r.classified else floor
+        col = TP_RED if not r.classified else (TP_GREEN if r.pos < r.grid else (TP_RED if r.pos > r.grid else "#5B6577"))
+        fig.add_trace(go.Scatter(x=[code_of[r.round]] * 2, y=[r.grid, end], mode="lines", line=dict(color=col, width=3.5),
+                                 hoverinfo="skip", showlegend=False))
+        if r.classified:
+            gained.append(r.grid - r.pos)
+    st_rows = me[me["grid"] > 0]
+    fig.add_trace(go.Scatter(x=[code_of[r] for r in st_rows["round"]], y=st_rows["grid"], mode="markers", name="Started",
+                             marker=dict(size=10, color="#0F131B", line=dict(width=2, color="#9AA8BA")),
+                             customdata=st_rows["race"], hovertemplate="%{customdata}<br>Started P%{y}<extra></extra>"))
+    fin = st_rows[st_rows["classified"]]
+    fig.add_trace(go.Scatter(x=[code_of[r] for r in fin["round"]], y=fin["pos"], mode="markers", name="Finished",
+                             marker=dict(size=11, color=color, line=dict(width=2, color=TP_SURFACE)),
+                             customdata=[[n, g - p] for n, g, p in zip(fin["race"], fin["grid"], fin["pos"])],
+                             hovertemplate="%{customdata[0]}<br>Finished P%{y} (%{customdata[1]:+d})<extra></extra>"))
+    out = st_rows[~st_rows["classified"]]
+    if not out.empty:
+        fig.add_trace(go.Scatter(x=[code_of[r] for r in out["round"]], y=[floor] * len(out), mode="markers", name="Retired",
+                                 marker=dict(symbol="x", size=12, color=TP_RED, line=dict(width=1.5, color="#FFFFFF")),
+                                 customdata=[[n, s] for n, s in zip(out["race"], out["status"])],
+                                 hovertemplate="%{customdata[0]}<br>Retired: %{customdata[1]}<extra></extra>"))
+    tp_style(fig, TP_PAIR_H, legend=True)
+    fig.update_layout(margin=dict(l=8, r=8, t=34, b=8))
+    ticks = [1, 5, 10, 15, 20] + ([floor] if not out.empty else [])
+    fig.update_yaxes(autorange=False, range=[floor + 0.7, 0.4], tickmode="array", tickvals=ticks,
+                     ticktext=[f"P{t}" for t in ticks[:5]] + (["DNF"] if not out.empty else []), title=None)
+    fig.update_xaxes(categoryorder="array", categoryarray=labels, tickangle=-55, tickfont=dict(size=10.5))
+    tp_show(fig, "dr_grid_finish")
+    return gained
+
+
+def dr_finish_spread(season, driver, color):
+    me = _dr_driver_rows(season, driver["last_name"])
+    res = tp_results_frame(season)
+    field = int(res.groupby("round").size().max())
+    cls = me[me["classified"]]
+    counts = cls["pos"].astype(int).value_counts()
+    cats = [f"P{p}" for p in range(1, field + 1)] + ["DNF"]
+    vals = [int(counts.get(p, 0)) for p in range(1, field + 1)] + [int((~me["classified"]).sum())]
+    cols = []
+    for p in range(1, field + 1):
+        cols.append("#F5C542" if p == 1 else "#BFC8D4" if p == 2 else "#D08A52" if p == 3 else (color if p <= 10 else "rgba(148,163,184,.45)"))
+    cols.append(TP_RED)
+    fig = go.Figure(go.Bar(x=cats, y=vals, marker=dict(color=cols, line=dict(width=1, color=TP_SURFACE)),
+                           text=[str(v) if v else "" for v in vals], textposition="outside", textfont=dict(size=11, color="#EEF2F8"),
+                           cliponaxis=False, hovertemplate="%{x}: %{y} time(s)<extra></extra>", showlegend=False))
+    fig.add_vrect(x0=9.5, x1=field - 0.5, fillcolor="rgba(148,163,184,.05)", line_width=0, layer="below")
+    tp_style(fig, TP_PAIR_H)
+    fig.update_layout(bargap=0.22, margin=dict(l=8, r=8, t=16, b=8))
+    fig.update_yaxes(title="Races", dtick=1 if max(vals) <= 10 else 2, range=[0, max(vals) * 1.18 + 0.5])
+    shown = [c for c in cats if c in ("P1", "P2", "P3", "P5", "P10", "P15", "P20", "DNF") or c == f"P{field}"]
+    fig.update_xaxes(categoryorder="array", categoryarray=cats, tickangle=0, tickfont=dict(size=11), tickmode="array", tickvals=shown, ticktext=shown)
+    tp_show(fig, "dr_finish_spread")
+
+
+def dr_quali_gap(season, driver, teammate, color, team_name):
+    quali = tp_quali_frame(season)
+    if not teammate or quali.empty:
+        st.info("Qualifying comparison needs a teammate with qualifying times.")
+        return
+    fa, fb = driver["last_name"], teammate["last_name"]
+    QA = quali[(quali["family"] == fa) & (quali["team"] == team_name)].set_index("round")
+    QB = quali[(quali["family"] == fb) & (quali["team"] == team_name)].set_index("round")
+    gaps = []
+    for rnd in sorted(set(QA.index) & set(QB.index)):
+        qa, qb = QA.loc[rnd], QB.loc[rnd]
+        for col in ("q3", "q2", "q1"):
+            if pd.notna(qa[col]) and pd.notna(qb[col]):
+                gaps.append((rnd, float(qb[col] - qa[col]), col.upper()))
+                break
+    if not gaps:
+        st.info("No shared qualifying sessions with lap times.")
+        return
+    res = tp_results_frame(season).drop_duplicates("round").set_index("round")
+    x = [tp_race_code(res.loc[r, "race"], res.loc[r, "country"]) if r in res.index else f"R{r}" for r, _, _ in gaps]
+    y = [g for _, g, _ in gaps]
+    med = float(np.median(y))
+    ahead = sum(1 for v in y if v > 0)
+    mate_c = "rgba(200,210,225,.7)"
+    lim = float(min(max(np.percentile(np.abs(y), 90) * 1.35, 0.3), 1.5))
+    fig = go.Figure(go.Bar(
+        x=x, y=[max(min(v, lim), -lim) for v in y], marker=dict(color=[color if v > 0 else mate_c for v in y], line=dict(width=1, color=TP_SURFACE)),
+        customdata=[[abs(v), fa if v > 0 else fb, s, "  (bar capped)" if abs(v) > lim else ""] for v, (_, _, s) in zip(y, gaps)],
+        hovertemplate="%{x}: <b>%{customdata[1]}</b> quicker by %{customdata[0]:.3f}s (%{customdata[2]})%{customdata[3]}<extra></extra>",
+        showlegend=False))
+    fig.add_hline(y=0, line=dict(color="rgba(238,242,248,.4)", width=1))
+    fig.add_hline(y=med, line=dict(color="rgba(238,242,248,.55)", width=1.5, dash="dash"))
+    fig.add_annotation(x=0.01, xref="paper", y=lim, text=f"▲ {html.escape(fa)} quicker", xanchor="left", yanchor="top", showarrow=False,
+                       font=dict(size=12, color=color))
+    fig.add_annotation(x=0.01, xref="paper", y=-lim, text=f"▼ {html.escape(fb)} quicker", xanchor="left", yanchor="bottom", showarrow=False,
+                       font=dict(size=12, color="#C9D3E1"))
+    fig.add_annotation(x=1, xref="paper", y=med, text=f"median {med:+.3f}s", xanchor="right", yanchor="bottom", showarrow=False,
+                       font=dict(size=11, color="#C9D3E1"))
+    tp_style(fig, 340)
+    fig.update_layout(margin=dict(l=8, r=12, t=8, b=8))
+    fig.update_yaxes(title="Gap (s)", range=[-lim * 1.08, lim * 1.08])
+    fig.update_xaxes(categoryorder="array", categoryarray=x, tickangle=0, tickfont=dict(size=11))
+    tp_show(fig, "dr_quali_gap")
+    return ahead, len(y), med
+
+
+def dr_where_scored(season, driver, color):
+    res = tp_results_frame(season)
+    me = _dr_driver_rows(season, driver["last_name"])
+    spr = tp_sprint_frame(season)
+    cal = res.drop_duplicates("round")[["round", "race", "country", "lat", "lon"]].sort_values("round")
+    rows = []
+    for rnd, race, country, lat, lon in cal.itertuples(index=False):
+        g = me[me["round"] == rnd]
+        pts = float(g["points"].sum()) + (float(spr.loc[(spr["round"] == rnd) & (spr["driver"] == driver["last_name"]), "points"].sum())
+                                          if not spr.empty else 0.0)
+        best = int(g["pos"].iloc[0]) if not g.empty and g["classified"].iloc[0] else None
+        rows.append({"race": race, "country": country, "lat": lat, "lon": lon, "pts": pts, "best": best, "raced": not g.empty})
+    df = pd.DataFrame(rows)
+    top = df["pts"].max() if not df.empty else 0
+    c_map, c_list = st.columns([1.7, 1], gap="medium")
+    with c_map:
+        with st.container(key="tpcard_dr_map"):
+            tp_card_title("Points by Grand Prix", "bigger and brighter = more points (incl. sprint) · hollow = no points")
+            fig = go.Figure()
+            zero = df[(df["pts"] <= 0) & df["raced"]]
+            if not zero.empty:
+                fig.add_trace(go.Scattergeo(lon=zero["lon"], lat=zero["lat"], mode="markers",
+                                            marker=dict(size=9, color="rgba(0,0,0,0)", line=dict(width=1.6, color="#8EA0B5")),
+                                            hovertext=[f"<b>{r}</b><br>No points" + (f" · P{b}" if b else " · retired") for r, b in zip(zero["race"], zero["best"])],
+                                            hoverinfo="text", showlegend=False))
+            pos = df[df["pts"] > 0].sort_values("pts")
+            if not pos.empty:
+                share = (pos["pts"] / top).tolist()
+                fig.add_trace(go.Scattergeo(
+                    lon=pos["lon"], lat=pos["lat"], mode="markers+text",
+                    marker=dict(size=[9 + 30 * s ** 0.8 for s in share], color=[_tp_rgba(color, 0.35 + 0.6 * s) for s in share],
+                                line=dict(width=1.5, color="#FFFFFF")),
+                    text=[f"{p:g}" if s >= 0.8 else "" for p, s in zip(pos["pts"], share)], textposition="middle center",
+                    textfont=dict(size=11, color="#0B0E14"),
+                    hovertext=[f"<b>{r}</b><br>{p:g} pts" + (f" · P{b}" if b else "") for r, p, b in zip(pos["race"], pos["pts"], pos["best"])],
+                    hoverinfo="text", showlegend=False))
+            fig.update_geos(projection_type="natural earth", showland=True, landcolor="#1A2130", showocean=True, oceancolor="#0B0E14",
+                            showcountries=True, countrycolor="rgba(148,163,184,.18)", coastlinecolor="rgba(148,163,184,.25)",
+                            showframe=False, bgcolor="rgba(0,0,0,0)", lataxis_range=[-50, 72])
+            tp_style(fig, TP_PAIR_H)
+            fig.update_layout(margin=dict(l=0, r=0, t=0, b=0))
+            tp_show(fig, "dr_where_map")
+    with c_list:
+        with st.container(key="tpcard_dr_weekends"):
+            tp_card_title("Best & toughest weekends", "points scored (incl. sprint)")
+            raced = df[df["raced"]]
+            best3 = raced.sort_values(["pts", "best"], ascending=[False, True]).head(3)
+            worst3 = raced.sort_values(["pts", "best"], ascending=[True, False], na_position="first").head(3)
+
+            def items(sub):
+                return "".join(
+                    f'<div class="tp-wrow" style="--tc:{color}"><span class="cc">{html.escape(tp_race_code(r, c))}</span>'
+                    f'<span class="nm">{html.escape(r.replace(" Grand Prix", " GP"))}<em>{"finished P" + str(b) if b else "did not finish"}</em>'
+                    f'<i><s style="width:{(p / top * 100) if top else 0:.1f}%"></s></i></span><b>{p:g} pts</b></div>'
+                    for r, c, p, b in zip(sub["race"], sub["country"], sub["pts"], sub["best"]))
+            st.markdown(f'<div class="tp-wlist"><div><h4>Best weekends</h4>{items(best3)}</div>'
+                        f'<div><h4>Toughest weekends</h4>{items(worst3)}</div></div>', unsafe_allow_html=True)
+
+
+def render_driver_season(season, driver, teammate, team_name, color):
+    """Lower half of the driver page (Historical Performance style)."""
+    st.markdown(TP_CSS + TP_CSS_V2, unsafe_allow_html=True)
+    if _dr_driver_rows(season, driver["last_name"]).empty:
+        st.info("No race results for this driver in the selected season yet.")
+        return
+    mate_txt = f"dotted = {teammate['last_name']} (teammate)" if teammate else ""
+    tp_section("Season trend", f"finishing position every round · gold = podium · ✕ = retired · {mate_txt}".rstrip(" ·"), "trend")
+    with st.container(key="tpcard_dr_trend"):
+        tp_card_title("Race-by-race finishing position", "hover a point for the race, grid slot and retirement reason")
+        dr_season_trend(season, driver, teammate, color)
+    dr_results_strip(season, driver, teammate, color)
+
+    tp_section("Points & championship", "where the points came from · position in the drivers' standings after each round", "points")
+    c_l, c_r = st.columns(2, gap="medium")
+    with c_l:
+        with st.container(key="tpcard_dr_points"):
+            tp_card_title("Points per weekend", "Grand Prix + sprint · number = weekend total · dashed = average")
+            dr_points_per_weekend(season, driver, color)
+    with c_r:
+        with st.container(key="tpcard_dr_champ"):
+            tp_card_title("Championship position by round", "★ = leading the championship")
+            dr_championship_position(season, driver, color)
+
+    tp_section("Saturday vs Sunday", "where he started against where he finished · how often he finished in each position", "stopwatch")
+    c_l, c_r = st.columns(2, gap="medium")
+    with c_l:
+        with st.container(key="tpcard_dr_gridfin"):
+            tp_card_title("Grid → finish", "green = places gained · red = lost · ✕ = retired")
+            dr_grid_finish(season, driver, color)
+    with c_r:
+        with st.container(key="tpcard_dr_spread"):
+            tp_card_title("Finishing-position spread", "gold/silver/bronze = podium · team colour = points · grey = outside the points")
+            dr_finish_spread(season, driver, color)
+
+    if teammate:
+        tp_section("Qualifying vs teammate", f"lap-time gap to {teammate['last_name']} in the same session, round by round", "duel")
+        with st.container(key="tpcard_dr_quali"):
+            tp_card_title("Qualifying gap per round", "same session compared (Q3, else Q2, else Q1) · bars capped, hover for exact gap")
+            dr_quali_gap(season, driver, teammate, color, team_name)
+
+    tp_section("Where he scored", "points by Grand Prix around the calendar", "globe")
+    dr_where_scored(season, driver, color)
     st.markdown('<div class="tp-note" style="margin-top:1rem">Sources: Jolpica (Ergast-compatible) race, qualifying and sprint results '
                 'cached in for1sight_warehouse.</div>', unsafe_allow_html=True)
 
@@ -3008,7 +3473,19 @@ if st.session_state.selected_team and st.session_state.selected_driver:
     team_drivers = teams.get(team_name, [])
     driver = next((d for d in team_drivers if d['last_name'] == target_last_name), None)
 
-    nav_left, nav_right = st.columns([4, 1])
+    nav_left, nav_refresh, nav_right = st.columns([3.2, 1.3, 1])
+    with nav_refresh:
+        if st.button("↻ Refresh season results", key=f"refresh_races_{st.session_state.global_season}", width="stretch",
+                     help="Download the latest race results from Jolpica and update the offline cache"):
+            with st.spinner("Downloading all race-result pages and updating the offline cache…"):
+                fetch_api_results.clear()
+                refreshed = fetch_api_results(st.session_state.global_season, refresh=True)
+                fetch_api_results.clear()
+                tp_results_frame.clear()
+            if refreshed:
+                st.rerun()
+            else:
+                st.error("Refresh did not return results. Existing saved data was kept.")
     with nav_left:
         from_team = st.session_state.get("driver_origin") == "team"
         if st.button(f"← Back to {team_short_name(team_name)}" if from_team else "← All teams", key="back_from_driver"):
@@ -3070,7 +3547,13 @@ if st.session_state.selected_team and st.session_state.selected_driver:
             """, unsafe_allow_html=True)
 
         with col_radar:
-            ratings = calculate_driver_ratings(driver['last_name'], season=selected_season)
+            _res_for_id = tp_results_frame(selected_season)
+            _ids = _res_for_id.loc[_res_for_id["family"] == driver["last_name"], "driver_id"] if not _res_for_id.empty else pd.Series(dtype=str)
+            career_starts = career_starts_until(_ids.iloc[0], selected_season) if len(_ids) else None
+            ratings = calculate_driver_ratings(driver['last_name'], season=selected_season, career_starts=career_starts)
+            experience_tip = (f"Methodology: {career_starts} career Grand Prix starts up to the end of {selected_season} (Jolpica), "
+                              "scaled from 55 at debut to 99 at 300+ starts." if career_starts is not None
+                              else "Methodology: career data unavailable offline; estimated from this season's races.")
             categories = ['Pace', 'Qualifying', 'Racecraft', 'Consistency', 'Experience']
             values = [ratings['Pace'], ratings['Qualifying'], ratings['Racecraft'], ratings['Consistency'], ratings['Experience']]
                 
@@ -3125,30 +3608,30 @@ if st.session_state.selected_team and st.session_state.selected_driver:
                     <span style="font-size: 0.8rem; color: #A0AAB8; font-weight: bold; border-bottom: 1px dotted #A0AAB8;">Consistency</span>
                     <span style="font-size: 1.2rem; color: #FFF; font-weight: 900;">{ratings['Consistency']}</span>
                 </div>
-                <div title="Methodology: Heuristic based on available season race records." style="display: flex; justify-content: space-between; align-items: center; background: rgba(20,24,33,0.6); padding: 11px 15px; border-radius: 6px; border-left: 3px solid {team_color}; cursor: help;">
+                <div title="{html.escape(experience_tip, quote=True)}" style="display: flex; justify-content: space-between; align-items: center; background: rgba(20,24,33,0.6); padding: 11px 15px; border-radius: 6px; border-left: 3px solid {team_color}; cursor: help;">
                     <span style="font-size: 0.8rem; color: #A0AAB8; font-weight: bold; border-bottom: 1px dotted #A0AAB8;">Experience</span>
                     <span style="font-size: 1.2rem; color: #FFF; font-weight: 900;">{ratings['Experience']}</span>
                 </div>
             </div>
             """, unsafe_allow_html=True)
 
-            # 2. Season Win Rate Bar (Moved down)
+            # 2. Season Podium Rate Bar
             radar_stats = get_driver_season_summary(driver['last_name'], selected_season)
             gps_count = radar_stats['gps']
-            win_count = radar_stats['wins']
-            win_pct = round((win_count / gps_count * 100), 1) if gps_count > 0 else 0
+            pod_count = radar_stats['podiums']
+            pod_pct = round((pod_count / gps_count * 100), 1) if gps_count > 0 else 0
             
             st.markdown(f"""
             <div style="padding: 0 10px; margin-top: 0px;">
                 <div style="background: rgba(20,24,33,0.6); border: 1px solid #2A303C; border-radius: 8px; padding: 14px 15px;">
-                    <div style="font-size: 0.7rem; color: #A0AAB8; letter-spacing: 1px; margin-bottom: 6px; font-weight: bold;">SEASON WIN RATE</div>
+                    <div style="font-size: 0.7rem; color: #A0AAB8; letter-spacing: 1px; margin-bottom: 6px; font-weight: bold;">SEASON PODIUM RATE</div>
                     <div style="display: flex; align-items: center; gap: 10px;">
-                        <span style="color: {team_color}; font-size: 1.6rem; font-weight: 900; line-height: 1;">{win_pct}%</span>
+                        <span style="color: {team_color}; font-size: 1.6rem; font-weight: 900; line-height: 1;">{pod_pct}%</span>
                         <div style="flex: 1; height: 6px; background: #2A303C; border-radius: 3px; overflow: hidden;">
-                            <div style="width: {win_pct}%; height: 100%; background: {team_color};"></div>
+                            <div style="width: {pod_pct}%; height: 100%; background: {team_color};"></div>
                         </div>
                     </div>
-                    <div style="font-size: 0.7rem; color: #888; margin-top: 6px;">{win_count} wins &bull; {gps_count - win_count} non-wins &bull; {gps_count} races</div>
+                    <div style="font-size: 0.7rem; color: #888; margin-top: 6px;">{pod_count} podiums ({radar_stats['wins']} wins) &bull; {gps_count - pod_count} other results &bull; {gps_count} races</div>
                 </div>
             </div>
             """, unsafe_allow_html=True)
@@ -3281,46 +3764,7 @@ if st.session_state.selected_team and st.session_state.selected_driver:
             # All standings are displayed in a fixed-height scrollable leaderboard.
             render_scrollable_wdc(selected_season, driver["last_name"])
 
-        st.markdown("---")
-        st.subheader("📊 Season Performance Trend")
-        if st.button("↻ Refresh complete season results from Jolpica", key=f"refresh_races_{selected_season}"):
-            with st.spinner("Downloading all race-result pages and updating the offline cache…"):
-                fetch_api_results.clear()
-                refreshed = fetch_api_results(selected_season, refresh=True)
-                fetch_api_results.clear()
-            if refreshed:
-                st.success(f"Saved {len(refreshed)} available Grand Prix rounds for {selected_season}.")
-                st.rerun()
-            else:
-                st.error("Refresh did not return results. Existing saved data, if any, was retained.")
-        finish_chart, race_count = build_driver_finish_trend(selected_season, driver["last_name"], team_color, teammate["last_name"] if teammate else None)
-        if finish_chart is not None:
-            st.plotly_chart(finish_chart, width="stretch")
-        else:
-            st.info("Race-by-race classified finishing positions are unavailable for this driver and season.")
-
-        st.markdown("### More Season Analytics")
-        tab_points, tab_grid, tab_laps = st.tabs(["🏆 Points per Grand Prix", "📈 Grid vs Finish", "⏱️ Lap-Time Consistency"])
-        with tab_points:
-            points_chart = build_points_per_race_chart(selected_season, driver["last_name"], team_color)
-            if points_chart is not None:
-                st.plotly_chart(points_chart, width="stretch")
-                st.caption("Official race-result points by round, including any points credited in the race results. Sprint-only points may not be represented.")
-            else:
-                st.info("Points-by-race data are not available for this season and driver.")
-        with tab_grid:
-            grid_chart, compared_races = build_grid_vs_finish_chart(selected_season, driver["last_name"], team_color)
-            if grid_chart is not None:
-                st.plotly_chart(grid_chart, width="stretch")
-                st.caption(f"{compared_races} races with a valid starting grid. Positive bars indicate places gained from grid to official classified position. Retirements and penalties can affect classification; this is not an overtaking count.")
-            else:
-                st.info("Grid-to-classification data are unavailable for this driver and season.")
-        with tab_laps:
-            show_lap_consistency_chart(selected_season, driver, team_drivers, team_color)
-
-        st.markdown("---")
-        st.markdown("### Tyre Strategy & Performance")
-        render_tyre_analysis(selected_season, driver, team_color)
+        render_driver_season(selected_season, driver, teammate, team_name, team_color)
 
 # ==========================================
 # VIEW D: TEAM PAGE  /  VIEW B: TEAM OVERVIEW + DETAILED CARDS

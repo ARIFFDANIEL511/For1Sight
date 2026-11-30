@@ -1337,3 +1337,15 @@ def load_race_laps(season):
     laps["vsc"] = laps["status"].str.contains("6", regex=False) | laps["status"].str.contains("7", regex=False)
     laps["red"] = laps["status"].str.contains("5", regex=False)
     return laps.sort_values(["event", "driver", "lap"]).reset_index(drop=True)
+
+
+# ---------- layout: narrower sidebar on every page ----------
+SIDEBAR_WIDTH_PX = 230
+
+
+def apply_sidebar_width(width=SIDEBAR_WIDTH_PX):
+    """Keep the page navigation sidebar narrow so dashboards get the space (only when expanded; collapsing still works)."""
+    st.markdown(
+        f"<style>section[data-testid='stSidebar'][aria-expanded='true']{{width:{width}px !important;min-width:{width}px !important;"
+        f"max-width:{width}px !important;}}section[data-testid='stSidebar'][aria-expanded='true'] > div:first-child{{width:{width}px !important;}}</style>",
+        unsafe_allow_html=True)

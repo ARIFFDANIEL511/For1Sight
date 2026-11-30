@@ -27,6 +27,12 @@ from for1sight_shared import (  # noqa: E402
     team_colour_for, team_logo_file, team_short_name,
 )
 
+try:
+    from for1sight_shared import apply_sidebar_width  # noqa: E402
+    apply_sidebar_width()
+except ImportError:
+    pass
+
 SEASONS = [2026, 2025, 2024]
 OVERVIEW, RACE_VIEW = "📊 Season overview", "🏁 Race explorer"
 COMPOUND_COLOURS = {"SOFT": "#DA291C", "MEDIUM": "#FFD12E", "HARD": "#EDEDE8",

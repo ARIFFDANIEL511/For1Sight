@@ -34,6 +34,11 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+try:
+    from for1sight_shared import apply_sidebar_width
+    apply_sidebar_width()
+except ImportError:
+    pass
 
 ROOT = Path(__file__).resolve().parent
 API = "https://api.jolpi.ca/ergast/f1"

@@ -34,6 +34,11 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+try:
+    from for1sight_shared import apply_sidebar_width
+    apply_sidebar_width()
+except ImportError:
+    pass
 
 ROOT = Path(__file__).resolve().parents[1]
 WAREHOUSE_PATH = ROOT / "for1sight_warehouse" / "prediction_training_v2_8_prerace.parquet"
