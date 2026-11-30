@@ -46,6 +46,7 @@ TRACK_PADDING_RATIO = 0.035          # Lower = less empty space around the GPS t
 TRACK_PADDING_MIN_METRES = 30.0      # Minimum GPS viewport padding, in metres.
 TRACK_DOMAIN_MIN = 0.30
 TRACK_DOMAIN_MAX = 0.92
+COMPACT_REPLAY_HEIGHT = 560          # Compact layout: live strip on top, full-width map, slider below.
 
 
 def _last_valid_value(values: pd.Series) -> float:
@@ -183,6 +184,7 @@ def build_interactive_track_replay(
     color_b: str,
     playback_speed: float = 1.0,
     frame_count: int = 120,
+    compact: bool = False,
 ) -> go.Figure:
     """Build an animated two-driver GPS replay with honest spatial diagnostics.
 
@@ -316,7 +318,37 @@ def build_interactive_track_replay(
         red, green, blue = (int(raw[i:i + 2], 16) for i in (0, 2, 4))
         return f"rgba({red},{green},{blue},{alpha})"
 
+    def compact_annotations(idx: int) -> list[dict[str, object]]:
+        """One live telemetry line per driver above the map, plus the live gap on the right."""
+        out: list[dict[str, object]] = [dict(
+            text=f"<b>{code_a} vs {code_b}</b>", x=0.0, y=1.0, xref="paper", yref="paper",
+            xanchor="left", yanchor="top", showarrow=False, font=dict(size=15, color="#F1F4F9"),
+        )]
+        for row, (code, values, driver_color) in enumerate(((code_a, arrays[code_a], color_a), (code_b, arrays[code_b], color_b))):
+            parts = []
+            for key, label in (("speed_kmh", "km/h"), ("throttle_pct", "throttle"), ("brake", "brake"), ("gear", "gear"), ("rpm", "rpm")):
+                value_text, value_color = _scorecard_value(values, key, idx)
+                parts.append(f"<span style='color:{value_color}'><b>{value_text}</b></span>"
+                             f"<span style='color:#8EA0B5;font-size:10px'> {label}</span>")
+            out.append(dict(
+                text=f"<b>{code}</b>   " + "    ".join(parts),
+                x=0.0, y=0.915 - row * 0.068, xref="paper", yref="paper", xanchor="left", yanchor="middle",
+                showarrow=False, align="left", bgcolor=_rgba(driver_color, 0.18) if str(driver_color).startswith("#") else "rgba(255,255,255,0.06)",
+                bordercolor=driver_color, borderwidth=1, borderpad=5,
+                font=dict(family="Titillium Web, sans-serif", size=13, color="#FFFFFF"),
+            ))
+        out.append(dict(
+            text=(f"<span style='color:#8EA0B5'>LAP</span> <b>{grid[idx]:.0f}%</b>"
+                  f"<br><span style='color:#8EA0B5'>GAP</span> <b>{separation[idx]:.0f} m</b>"
+                  f"<br><span style='color:#8EA0B5'>SPEED Δ</span> <b>{speed_gap[idx]:+.1f}</b>"),
+            x=1.0, y=0.88, xref="paper", yref="paper", xanchor="right", yanchor="middle", showarrow=False, align="right",
+            font=dict(family="Titillium Web, sans-serif", size=12, color="#F4C95D"),
+        ))
+        return out
+
     def scorecard_annotations(idx: int) -> list[dict[str, object]]:
+        if compact:
+            return compact_annotations(idx)
         annotations: list[dict[str, object]] = [dict(
             text=f"<b>Interactive circuit replay · {code_a} vs {code_b}</b>",
             x=0.015, y=REPLAY_HEADER_Y, xref="paper", yref="paper",
@@ -399,7 +431,7 @@ def build_interactive_track_replay(
     )
     # Reserve roughly the left 36% of the figure for the live scorecard grid.
     # Equal X/Y scaling is retained, so the GPS track is not distorted.
-    x_domain = [0.405, 0.955]
+    x_domain = [0.04, 0.90] if compact else [0.405, 0.955]
 
     fig = go.Figure(data=[
         # One neutral reference path, reconstructed as the midpoint between
@@ -420,7 +452,8 @@ def build_interactive_track_replay(
             marker=dict(
                 size=6.5, color=separation, colorscale="Turbo", showscale=True,
                 cmin=0.0, cmax=max(float(np.max(separation)), 1.0),
-                colorbar=dict(title=dict(text="Position<br>separation (m)"), thickness=12, len=0.58),
+                colorbar=(dict(title=dict(text="Gap (m)"), thickness=10, len=0.55, y=0.45, x=0.97) if compact
+                          else dict(title=dict(text="Position<br>separation (m)"), thickness=12, len=0.58)),
                 line=dict(color="#F4F6FA", width=0.35), opacity=0.98,
             ),
             customdata=midpoint_custom,
@@ -522,17 +555,18 @@ def build_interactive_track_replay(
     max_sep = float(np.max(separation))
     fig.update_layout(
         annotations=scorecard_annotations(0),
-        height=REPLAY_HEIGHT,
+        height=COMPACT_REPLAY_HEIGHT if compact else REPLAY_HEIGHT,
         autosize=True,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(13,18,27,.75)",
         font=dict(family="Titillium Web, sans-serif", color="#E8EDF5", size=11),
-        margin=dict(l=58, r=58, t=REPLAY_TOP_MARGIN, b=28),
+        margin=dict(l=10 if compact else 58, r=10 if compact else 58, t=14 if compact else REPLAY_TOP_MARGIN, b=20 if compact else 28),
         hovermode="closest",
         dragmode="pan",
         uirevision=f"{code_a}_{code_b}_track_replay_v2_4_6",
         # Legend remains above the circuit, while the left panel is reserved
         # for the two-driver telemetry scorecard grid.
+        showlegend=not compact,
         legend=dict(
             orientation="h", y=0.92, x=0.405, xanchor="left", yanchor="bottom",
             bgcolor="rgba(0,0,0,0)", font=dict(size=8),
@@ -540,7 +574,7 @@ def build_interactive_track_replay(
         ),
         updatemenus=[dict(
             type="buttons", direction="left", showactive=False,
-            x=0.985, y=REPLAY_HEADER_Y, xanchor="right", yanchor="top",
+            x=0.985 if not compact else 0.42, y=REPLAY_HEADER_Y, xanchor="right" if not compact else "left", yanchor="top",
             buttons=[
                 dict(
                     label="▶ Play", method="animate",
@@ -561,19 +595,20 @@ def build_interactive_track_replay(
             ],
         )],
         sliders=[dict(
-            active=0, x=0.425, y=0.085, len=0.51,
+            active=0, x=0.05 if compact else 0.425, y=0.06 if compact else 0.085, len=0.85 if compact else 0.51,
             currentvalue=dict(prefix="Lap progress: ", font=dict(color="#E8EDF5", size=11)),
             pad=dict(t=16, b=0), steps=slider_steps,
             tickcolor="#9AA7B9", font=dict(color="#DCE3ED", size=9),
         )],
     )
     fig.update_xaxes(
-        title="GPS X coordinate (m)", range=x_range, domain=x_domain,
+        title=None if compact else "GPS X coordinate (m)", range=x_range, domain=x_domain,
+        showticklabels=not compact,
         gridcolor="#303849", zeroline=False, constrain="domain",
     )
     fig.update_yaxes(
-        title="GPS Y coordinate (m)", range=y_range, domain=[0.17, 0.88],
-        gridcolor="#303849", scaleanchor="x", scaleratio=1,
+        title=None if compact else "GPS Y coordinate (m)", range=y_range, domain=[0.17, 0.76] if compact else [0.17, 0.88],
+        gridcolor="#303849" if not compact else "rgba(48,56,73,.35)", scaleanchor="x", scaleratio=1, showticklabels=not compact,
         zeroline=False, constrain="domain",
     )
     return fig

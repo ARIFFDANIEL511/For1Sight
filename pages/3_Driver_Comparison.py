@@ -203,6 +203,13 @@ def lighten(color: str, amount: float = .34) -> str:
     return "#" + "".join(f"{round(v + (255-v)*amount):02X}" for v in (r, g, b))
 
 
+def dim(color: str, opacity: float = .5, background: str = "#141A24") -> str:
+    """The colour as it looks at `opacity` on the dark panel (a plain hex, so every chart and CSS rule accepts it)."""
+    fr, fg, fb = hex_rgb(color)
+    br, bg, bb = hex_rgb(background)
+    return "#" + "".join(f"{round(f * opacity + b * (1 - opacity)):02X}" for f, b in ((fr, br), (fg, bg), (fb, bb)))
+
+
 def icon_svg(name: str, color: str = "#AAB5C5", size: int = 16) -> str:
     # Minimal inline line icons; no external icon package is required.
     paths = {
@@ -702,7 +709,7 @@ def make_radar(indices_a: dict, indices_b: dict, name_a: str, name_b: str, color
     ))
     fig.add_trace(go.Scatterpolar(
         r=vals_b + vals_b[:1], theta=categories + categories[:1], fill="toself", name=name_b,
-        line=dict(color=color_b, width=2.5, dash="dash"), fillcolor=rgba(color_b, .12),
+        line=dict(color=color_b, width=2.5), fillcolor=rgba(color_b, .12),
         marker=dict(size=5, color=color_b, symbol="diamond"),
         hovertemplate="%{theta}<br>Index: %{r:.1f}/100<extra>" + name_b + "</extra>",
     ))
@@ -1061,39 +1068,28 @@ def render_race_telemetry_section(
         frame["progress_pct"], frame.attrs["progress_method"] = _telemetry_progress_percent(frame)
 
     summaries = {code: _telemetry_metric_summary(driver_frames[code]) for code in (code_a, code_b)}
-    driver_specs = ((code_a, name_a, color_a, "solid"), (code_b, name_b, color_b, "dash"))
+    driver_specs = ((code_a, name_a, color_a, "solid"), (code_b, name_b, color_b, "solid"))
 
     separation, separation_error = _matched_gps_separation(
         driver_frames[code_a], driver_frames[code_b], quality, code_a, code_b
     )
     sa_, sb_ = summaries[code_a], summaries[code_b]
 
-    def _cmp(label: str, key: str, fmt: str, unit: str, higher_means: str) -> tuple[str, str, str, str]:
-        va, vb = sa_.get(key), sb_.get(key)
-        if va is None or vb is None or pd.isna(va) or pd.isna(vb):
-            return (label, "—", "not recorded for both drivers", "#8EA0B5")
-        diff = float(va) - float(vb)
-        value = f"{fmt.format(va)} · {fmt.format(vb)}"
-        if abs(diff) < 1e-9:
-            return (label, value, f"{html.escape(code_a)} · {html.escape(code_b)} · level", "#8EA0B5")
-        who, col = (code_a, color_a) if diff > 0 else (code_b, color_b)
-        return (label, value, f"<b>{html.escape(who)}</b> {higher_means} by {fmt.format(abs(diff))}{unit}", col)
-
-    # ------------------------------------------------------------------ 1. lap summary KPIs
-    dc_section("Lap summary", f"{selected_event} · lap {selected_lap} · {code_a} first, {code_b} second", "points")
-    kpis = [
-        _cmp("Top speed (km/h)", "top_speed", "{:.1f}", " km/h", "faster"),
-        _cmp("Average speed (km/h)", "average_speed", "{:.1f}", " km/h", "faster"),
-        _cmp("Average throttle (%)", "average_throttle", "{:.1f}", " pts", "more throttle"),
-        _cmp("Time on the brakes (%)", "braking_pct", "{:.1f}", " pts", "braked more"),
-        _cmp("Max RPM", "maximum_rpm", "{:,.0f}", " rpm", "higher"),
+    # ------------------------------------------------------------------ 1. lap summary (A vs B cards)
+    dc_section("Lap summary", f"{selected_event} · lap {selected_lap} · ✓ marks the better figure", "points")
+    lap_items = [
+        ("Top speed", "speed", "top_speed", "{:.1f}", " km/h", "higher", "faster"),
+        ("Average speed", "gauge", "average_speed", "{:.1f}", " km/h", "higher", "faster on average"),
+        ("Average throttle", "throttle", "average_throttle", "{:.1f}", "%", "higher", "more time on the throttle"),
+        ("Time on the brakes", "brake", "braking_pct", "{:.1f}", "%", "lower", "less time braking"),
+        ("Max RPM", "rpm", "maximum_rpm", "{:,.0f}", " rpm", None, "higher peak"),
     ]
+    cards = [dc_lap_card(label, icon, sa_.get(key), sb_.get(key), fmt, unit, better, verb, code_a, code_b, color_a, color_b)
+             for label, icon, key, fmt, unit, better, verb in lap_items]
     if not separation_error and separation is not None and not separation.empty:
-        kpis.append(("GPS separation (m)", f"{float(separation['separation_m'].mean()):.0f} avg",
-                     f"median {float(separation['separation_m'].median()):.0f} · max {float(separation['separation_m'].max()):.0f} m apart",
-                     "#F4C95D"))
-    dc_kpis(kpis[:3])
-    dc_kpis(kpis[3:])
+        sep = separation["separation_m"]
+        cards.append(dc_sep_card(float(sep.mean()), float(sep.median()), float(sep.max())))
+    st.markdown(f'<div class="dc-laps">{"".join(cards)}</div>', unsafe_allow_html=True)
 
     # ------------------------------------------------------------------ 2. circuit replay (fixed 0.5x speed)
     dc_section("Circuit replay", "both cars on the GPS track at matched lap progress · played at 0.5× speed", "radar")
@@ -1104,7 +1100,7 @@ def render_race_telemetry_section(
         for code in (code_a, code_b)
     }
     with st.container(key="dccard_replay"):
-        dc_card_title("Interactive replay", "press ▶ Play · drag the slider to scrub · colour = distance between the cars (m)")
+        dc_card_title("Interactive replay", "▶ Play or drag the slider · live telemetry cards on the left · track colour = distance between the cars (m)")
         if map_quality_a is not True or map_quality_b is not True:
             st.warning("Interactive replay is disabled because Gold does not confirm track-map quality for both drivers.")
         else:
@@ -1112,14 +1108,16 @@ def render_race_telemetry_section(
                 replay_fig = build_interactive_track_replay(
                     replay_profiles[code_a], replay_profiles[code_b],
                     code_a=code_a, code_b=code_b, name_a=name_a, name_b=name_b,
-                    color_a=color_a, color_b=color_b, playback_speed=0.5, frame_count=120,
+                    color_a=color_a, color_b=color_b, playback_speed=0.5, frame_count=120, compact=False,
                 )
                 render_plotly_chart(replay_fig, scroll_zoom=True, extra_height=40)
             except ValueError as exc:
                 st.info(f"Interactive replay is unavailable for this lap: {exc}")
 
     # ------------------------------------------------------------------ 3. telemetry traces
-    dc_section("Telemetry traces", f"{code_a} solid · {code_b} dashed · plotted against lap progress", "trend")
+    dc_section("Telemetry traces", f"{code_a} vs {code_b} · plotted against lap progress · hover for exact values", "trend")
+    st.markdown(f'<div class="dc-legend"><span><i style="background:{color_a}"></i>{html.escape(name_a)}</span>'
+                f'<span><i style="background:{color_b}"></i>{html.escape(name_b)}</span></div>', unsafe_allow_html=True)
     speed_fig, throttle_fig, brake_fig, rpm_fig, gear_fig = (go.Figure() for _ in range(5))
     for code, name, color, dash in driver_specs:
         frame = driver_frames[code]
@@ -1228,11 +1226,6 @@ def render_circuit_performance_tab(
 ) -> None:
     """Compact HDFS telemetry and circuit replay dashboard."""
     st.markdown(DC_CSS, unsafe_allow_html=True)
-    # Teammates share a team colour: give driver B a clearly different (white) trace so the lines can be told apart.
-    ra, ga_, ba = hex_rgb(color_a)
-    rb, gb_, bb = hex_rgb(color_b)
-    if ((ra - rb) ** 2 + (ga_ - gb_) ** 2 + (ba - bb) ** 2) ** 0.5 < 140:
-        color_b = "#EEF2F8"
     render_race_telemetry_section(season, driver_a, driver_b, color_a, color_b)
 
 
@@ -1308,6 +1301,25 @@ DC_CSS = """
   background:rgba(255,255,255,.04);font-size:.8rem;color:#DDE4EE;font-weight:700;}
 .dc-legend i{display:inline-block;width:22px;height:4px;border-radius:2px;}
 .dc-kpis{display:grid;gap:.7rem;margin:0 0 1.1rem;}
+.dc-laps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin-bottom:.4rem;}
+.dc-lap{background:rgba(26,32,45,.92);border:1px solid rgba(148,163,184,.18);border-top:3px solid var(--ac,#8EA0B5);border-radius:14px;padding:.75rem .95rem .7rem;}
+.dc-lap .hd{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem;}
+.dc-lap .hd .ic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--ac,#8EA0B5);background:color-mix(in srgb,var(--ac,#8EA0B5) 18%,transparent);}
+.dc-lap .hd .ic svg{width:17px;height:17px;}
+.dc-lap .hd b{font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
+.dc-lap .rw{display:grid;grid-template-columns:2.7rem 1fr 6.6rem 1rem;align-items:center;gap:.5rem;margin:.32rem 0;opacity:.62;}
+.dc-lap .rw.win{opacity:1;}
+.dc-lap .rw .cd{font-size:.72rem;font-weight:900;color:#fff;border-left:3px solid var(--c);padding-left:.35rem;}
+.dc-lap .rw i{height:10px;border-radius:5px;background:rgba(255,255,255,.06);overflow:hidden;display:block;}
+.dc-lap .rw i s{display:block;height:100%;border-radius:5px;}
+.dc-lap .rw b{font-family:'Exo 2',sans-serif;font-size:1.15rem;font-weight:900;color:#fff;text-align:right;white-space:nowrap;}
+.dc-lap .rw b small{font-family:'Titillium Web',sans-serif;font-size:.66rem;color:#8EA0B5;font-weight:700;margin-left:.2rem;}
+.dc-lap .rw em{font-style:normal;color:#2ECC71;font-weight:900;font-size:1rem;}
+.dc-lap .big{font-family:'Exo 2',sans-serif;font-size:1.6rem;font-weight:900;color:#fff;line-height:1.1;}
+.dc-lap .big small{font-family:'Titillium Web',sans-serif;font-size:.75rem;color:#8EA0B5;font-weight:700;}
+.dc-lap .ft{font-size:.76rem;color:#9AA8BA;margin-top:.45rem;border-top:1px solid rgba(148,163,184,.1);padding-top:.4rem;}
+.dc-lap .ft b{color:#E6ECF5;}
+.dc-lap .ft .nb{color:#6F7F94;}
 .dc-kpi{background:rgba(26,32,45,.92);border:1px solid rgba(148,163,184,.18);border-left:4px solid var(--ac);border-radius:12px;padding:.65rem .9rem;}
 .dc-kpi small{display:block;font-size:.62rem;letter-spacing:.14em;text-transform:uppercase;color:#9AA8BA;font-weight:800;}
 .dc-kpi b{display:block;font-family:'Exo 2',sans-serif;font-size:1.45rem;font-weight:900;color:#fff;line-height:1.15;margin:.15rem 0 .1rem;}
@@ -1324,7 +1336,7 @@ DC_CSS = """
 .dc-grid td.dnf{background:rgba(240,90,103,.32);color:#FFB3B9;}.dc-grid td.abs{background:none;color:#4A5566;}
 .dc-glegend{display:flex;flex-wrap:wrap;gap:.8rem;margin:.45rem 0 .2rem;font-size:.72rem;color:#9AA8BA;}
 .dc-glegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:.3rem;vertical-align:-2px;}
-@media (max-width:1100px){.dc-kpis{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}.dc-cards{grid-template-columns:repeat(2,minmax(0,1fr));}.dc-match{grid-template-columns:1fr;}.dc-vs{display:none;}}
+@media (max-width:1100px){.dc-laps{grid-template-columns:repeat(2,minmax(0,1fr));}.dc-kpis{grid-template-columns:repeat(2,minmax(0,1fr)) !important;}.dc-cards{grid-template-columns:repeat(2,minmax(0,1fr));}.dc-match{grid-template-columns:1fr;}.dc-vs{display:none;}}
 </style>
 """
 
@@ -1418,6 +1430,60 @@ def dc_results_grid(race_meta: list[dict], labels: dict, rows) -> str:
             '<span><i style="background:rgba(240,90,103,.32)"></i>✕ Did not finish</span><span>· hover a cell for details</span></div></div>')
 
 
+LAP_ICONS = {
+    "speed": '<path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 13l4.5-5"/>',
+    "gauge": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "throttle": '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M7 14h10"/>',
+    "brake": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
+    "rpm": '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/>',
+    "gap": '<path d="M4 12h16"/><path d="M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
+}
+
+
+def dc_lap_card(label, icon, va, vb, fmt, unit, better, verb, code_a, code_b, color_a, color_b) -> str:
+    """A-vs-B card: one bar per driver, ✓ on the better figure and a plain-language verdict."""
+    svg = f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{LAP_ICONS[icon]}</svg>'
+    if va is None or vb is None or pd.isna(va) or pd.isna(vb):
+        return (f'<div class="dc-lap"><div class="hd"><span class="ic">{svg}</span><b>{html.escape(label)}</b></div>'
+                f'<div class="ft">not recorded for both drivers</div></div>')
+    va, vb = float(va), float(vb)
+    top = max(abs(va), abs(vb)) or 1.0
+    diff = va - vb
+    if abs(diff) < 1e-9:
+        win = None
+    elif better == "higher":
+        win = "A" if diff > 0 else "B"
+    elif better == "lower":
+        win = "A" if diff < 0 else "B"
+    else:
+        win = None
+    accent = color_a if win == "A" else color_b if win == "B" else "#8EA0B5"
+    rows = []
+    for tag, code, v, col in (("A", code_a, va, color_a), ("B", code_b, vb, color_b)):
+        is_win = win == tag
+        rows.append(f'<div class="rw{" win" if is_win else ""}"><span class="cd" style="--c:{col}">{html.escape(code)}</span>'
+                    f'<i><s style="width:{max(v / top * 100, 2):.1f}%;background:{col}"></s></i>'
+                    f'<b>{fmt.format(v)}<small>{html.escape(unit.strip())}</small></b><em>{"✓" if is_win else ""}</em></div>')
+    if abs(diff) < 1e-9:
+        verdict = "Identical"
+    elif win:
+        verdict = f'<b style="color:{accent}">{html.escape(code_a if win == "A" else code_b)}</b> {verb} · {fmt.format(abs(diff))}{unit}'
+    else:
+        leader = code_a if diff > 0 else code_b
+        verdict = f'<b>{html.escape(leader)}</b> {verb} · {fmt.format(abs(diff))}{unit} <span class="nb">(neither is better)</span>'
+    return (f'<div class="dc-lap" style="--ac:{accent}"><div class="hd"><span class="ic">{svg}</span><b>{html.escape(label)}</b></div>'
+            f'{"".join(rows)}<div class="ft">{verdict}</div></div>')
+
+
+def dc_sep_card(mean_m: float, median_m: float, max_m: float) -> str:
+    svg = f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{LAP_ICONS["gap"]}</svg>'
+    return (f'<div class="dc-lap" style="--ac:#F4C95D"><div class="hd"><span class="ic">{svg}</span><b>Distance between the cars</b></div>'
+            f'<div class="big">{mean_m:.0f}<small> m average</small></div>'
+            f'<div class="rw"><span class="cd" style="--c:#F4C95D">MED</span><i><s style="width:{median_m / max(max_m, 1) * 100:.1f}%;background:#F4C95D"></s></i><b>{median_m:.0f}<small>m</small></b><em></em></div>'
+            f'<div class="rw"><span class="cd" style="--c:#F4C95D">MAX</span><i><s style="width:100%;background:#F4C95D"></s></i><b>{max_m:.0f}<small>m</small></b><em></em></div>'
+            f'<div class="ft">GPS distance at the same point of the lap · not a time gap</div></div>')
+
+
 def dc_show(fig: go.Figure, key: str) -> None:
     st.plotly_chart(fig, width="stretch", key=key, config={"displaylogo": False, "displayModeBar": "hover"})
 
@@ -1472,7 +1538,7 @@ def render_season_h2h(season, races, all_drivers, driver_a, driver_b, records_by
     full_a = f"{driver_a['first_name']} {driver_a['last_name']}"
     full_b = f"{driver_b['first_name']} {driver_b['last_name']}"
     code_a, code_b = str(driver_a.get("name_acronym") or "A"), str(driver_b.get("name_acronym") or "B")
-    dash_b = "dash" if same_team else "solid"
+    dash_b = "solid"  # solid lines for both drivers; teammates are told apart by opacity
 
     # ---- 1. the match-up ---------------------------------------------------
     dc_section("The match-up", f"{season} season · official standings and results", "users")
@@ -1556,7 +1622,7 @@ def render_season_h2h(season, races, all_drivers, driver_a, driver_b, records_by
     c_radar, c_gap = st.columns(2, gap="medium")
     with c_radar:
         with st.container(key="dccard_radar"):
-            dc_card_title("Performance radar", f"{code_a} solid · {code_b} dashed")
+            dc_card_title("Performance radar", f"{code_a} · {code_b} on the same six indices")
             radar = make_radar(indices_a, indices_b, full_a, full_b, color_a, color_b)
             radar.update_layout(height=DC_PAIR_H, font=dict(size=12), margin=dict(l=70, r=70, t=24, b=24),
                                 hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(color="#EEF2F8", size=13)))
@@ -1941,7 +2007,7 @@ base_a = clean_hex(F.team_colour_for(driver_a["team_name"], [driver_a], season))
 base_b = clean_hex(F.team_colour_for(driver_b["team_name"], [driver_b], season))
 same_team = driver_a["team_name"].casefold() == driver_b["team_name"].casefold()
 color_a = base_a
-color_b = lighten(base_a, .43) if same_team else base_b
+color_b = dim(base_a, .5) if same_team else base_b  # teammates: same colour, lower opacity
 
 # The season comparison remains intact in Tab 1. Tab 2 reuses the same season
 # and driver selections but analyses one event/session from the local Silver data.
