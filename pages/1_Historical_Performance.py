@@ -39,10 +39,12 @@ SURFACE = "#0F131B"
 # ======================================================================
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;0,900;1,700;1,800;1,900&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700&display=swap');
 :root{--red:#E10600;--blue:#55B8F2;--gold:#FFD166;--green:#2ECC71;--panel:rgba(18,22,31,.86);--panel2:rgba(26,32,45,.92);
   --line:rgba(148,163,184,.18);--muted:#9AA8BA;--text:#EEF2F8;}
 html, body, [class*="css"], .stMarkdown, .stTabs { font-family:'Titillium Web',sans-serif; }
+:root{--display:'Exo 2','Titillium Web',sans-serif;}
+.hero-title,.rh-name,.sec h3,.mc-value,.pod-step .pn b,.pod-step .pp,.wx b,.champ-name,.kpi-value,table.cls td.p,.gf-pos{font-family:var(--display);}
 .stApp{background:radial-gradient(ellipse at 0% 0%, rgba(225,6,0,.20), transparent 38%),
   radial-gradient(ellipse at 100% 8%, rgba(85,184,242,.08), transparent 34%),
   linear-gradient(160deg,#050507 0%,#0B0D14 55%,#150508 100%);background-attachment:fixed;}
@@ -64,10 +66,13 @@ html, body, [class*="css"], .stMarkdown, .stTabs { font-family:'Titillium Web',s
 .season-progress{height:6px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:.55rem;width:220px;}
 .season-progress>div{height:100%;background:linear-gradient(90deg,var(--red),#ff6a5c);}
 
-.sec{display:flex;align-items:baseline;gap:.7rem;margin:1.5rem 0 .55rem;}
-.sec::before{content:"";width:4px;height:22px;background:var(--red);border-radius:2px;align-self:center;}
-.sec h3{margin:0;font-size:1.25rem;font-weight:700;color:#fff;}
-.sec small{color:var(--muted);font-size:.85rem;}
+.sec{display:flex;align-items:center;gap:.7rem;margin:1.6rem 0 .6rem;}
+.sec::before{content:"";width:4px;height:26px;background:var(--red);border-radius:2px;align-self:center;}
+.sec-icon{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:0 0 auto;
+  background:linear-gradient(135deg,rgba(225,6,0,.95),rgba(150,4,0,.95));box-shadow:0 3px 10px rgba(225,6,0,.3);}
+.sec-icon svg{width:18px;height:18px;}
+.sec h3{margin:0;font-size:1.3rem;font-weight:800;font-style:italic;color:#fff;text-transform:uppercase;letter-spacing:.05em;}
+.sec small{color:var(--muted);font-size:.85rem;align-self:flex-end;padding-bottom:.2rem;}
 
 .kpi{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:.8rem 1rem;position:relative;overflow:hidden;
   height:100%;min-height:112px;display:flex;gap:.7rem;align-items:center;}
@@ -102,7 +107,7 @@ html, body, [class*="css"], .stMarkdown, .stTabs { font-family:'Titillium Web',s
 .rh-right{text-align:center;}
 .rh-right img.car{width:100%;max-height:150px;object-fit:contain;mix-blend-mode:lighten;}
 .rh-winner{display:flex;align-items:center;justify-content:center;gap:.6rem;color:#cfd8e6;font-size:.85rem;}
-.rh-winner img{height:30px;max-width:92px;object-fit:contain;background:rgba(240,244,250,.92);padding:3px 8px;border-radius:8px;}
+.rh-winner img{height:30px;max-width:92px;object-fit:contain;filter:drop-shadow(0 0 5px rgba(255,255,255,.28));}
 .rh-winner b{color:#fff;}
 
 .podium{position:relative;border-radius:14px;overflow:hidden;background:linear-gradient(180deg,color-mix(in srgb,var(--tc) 22%,transparent),var(--panel2));
@@ -268,8 +273,9 @@ table.cls .ptsp{display:inline-block;min-width:1.8rem;text-align:center;padding:
 .wx-row .wx b{font-size:1.2rem;}
 @media (max-width:900px){.wx-row{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media (max-width:900px){.race-head{grid-template-columns:1fr}.hero{flex-direction:column;align-items:flex-start}}
-.wx-col{display:flex;flex-direction:column;gap:.45rem;height:100%;}
-.wx-col .wx{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:.5rem .85rem;min-height:84px;flex:1;}
+.wx-col{display:flex;flex-direction:column;gap:.5rem;height:470px;}
+.wx-col .wx{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:.5rem .85rem;min-height:0;flex:1 1 0;}
+.wx-col .wx.circ{border-left:3px solid var(--red);}
 .wx-col .wx>span{font-size:1.45rem;width:2rem;text-align:center;}
 .wx-col .wx>div{flex:1;min-width:0;}
 .wx-col .wx b{font-size:1.18rem;}
@@ -287,7 +293,7 @@ table.cls .ptsp{display:inline-block;min-width:1.8rem;text-align:center;padding:
   background:linear-gradient(180deg,color-mix(in srgb,var(--tc) 26%,transparent),var(--panel2) 78%);
   border:1px solid color-mix(in srgb,var(--tc) 45%,var(--line));border-bottom:4px solid var(--medal);}
 .pod-step.empty{visibility:hidden;min-height:150px;}
-.pod-logo{position:absolute;top:.65rem;left:.75rem;height:32px;max-width:104px;object-fit:contain;background:rgba(240,244,250,.92);padding:4px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35);}
+.pod-logo{position:absolute;top:.75rem;left:.9rem;height:34px;max-width:104px;object-fit:contain;filter:drop-shadow(0 0 6px rgba(255,255,255,.28)) drop-shadow(0 1px 2px rgba(0,0,0,.6));}
 .pod-step .pp{position:absolute;top:.5rem;right:.8rem;font-size:2.3rem;font-weight:900;font-style:italic;color:var(--medal);line-height:1;}
 .pod-body{display:flex;align-items:flex-end;gap:.6rem;padding:0 .9rem .8rem;}
 .pod-face{height:128px;width:auto;object-fit:contain;flex:0 0 auto;}
@@ -296,6 +302,21 @@ table.cls .ptsp{display:inline-block;min-width:1.8rem;text-align:center;padding:
 .pod-step .pn b{display:block;font-size:1.22rem;color:#fff;letter-spacing:.04em;text-transform:uppercase;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .pod-step .pt{font-size:.78rem;color:var(--tc);font-weight:800;margin-top:.15rem;filter:brightness(1.35);}
 .pod-step .pm{font-size:.76rem;color:#b8c3d3;margin-top:.35rem;line-height:1.35;}
+.gf-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:.8rem .9rem;height:560px;
+  box-sizing:border-box;display:flex;flex-direction:column;margin-top:.15rem;}
+.gf-list{display:grid;grid-auto-flow:column;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:.55rem;row-gap:.28rem;flex:1;min-height:0;}
+.gf-row{display:flex;align-items:center;gap:.4rem;background:var(--panel2);border-radius:8px;border-left:3px solid var(--tc);
+  padding:0 .45rem;min-height:0;transition:opacity .15s;}
+.gf-row.dim{opacity:.28;}
+.gf-pos{width:1.35rem;text-align:center;font-weight:900;font-style:italic;color:#fff;font-size:.95rem;}
+.gf-row img{width:26px;height:26px;border-radius:50%;object-fit:cover;object-position:top center;background:rgba(255,255,255,.06);flex:0 0 auto;}
+.gf-name{display:flex;flex-direction:column;line-height:1.05;min-width:0;}
+.gf-name b{color:#fff;font-size:.82rem;letter-spacing:.04em;}
+.gf-name small{color:#8EA0B5;font-size:.62rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:5.5rem;}
+.gf-move{margin-left:auto;font-size:.74rem;color:#cfd8e6;font-weight:700;white-space:nowrap;}
+.gf-move i{font-style:normal;color:#6F7F94;margin:0 .2rem;}
+.gf-d{width:2.3rem;text-align:right;font-size:.74rem;font-weight:800;}
+.gf-d.up{color:#2ECC71;}.gf-d.down{color:#FF5A66;}.gf-d.eq{color:#6F7F94;}.gf-d.out{color:#FF5A66;font-size:.66rem;}
 .mcards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem;margin:.9rem 0 .2rem;}
 .mcard{background:var(--panel2);border:1px solid var(--line);border-top:3px solid var(--ac);border-radius:14px;padding:.85rem 1rem;display:flex;flex-direction:column;gap:.45rem;}
 .mc-head{display:flex;align-items:center;gap:.55rem;}
@@ -333,8 +354,27 @@ def esc(value):
     return html.escape(str(value), quote=True)
 
 
-def section(title, subtitle=""):
-    st.markdown(f'<div class="sec"><h3>{esc(title)}</h3><small>{esc(subtitle)}</small></div>', unsafe_allow_html=True)
+_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</svg>'
+SECTION_ICONS = {
+    "pin": '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+    "trophy": '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/>',
+    "bolt": '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>',
+    "trend": '<path d="M3 17l5-5 4 3 8-8"/><path d="M3 21h18"/>',
+    "tyre": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3v5.8M12 15.2V21M3 12h5.8M15.2 12H21"/>',
+    "flag": '<path d="M5 21V4"/><path d="M5 4h13v9H5"/><path d="M9.3 4v9M13.6 4v9M5 8.5h13"/>',
+    "battle": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    "calendar": '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    "grid": '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M3.5 15h17M9.5 4v16"/>',
+}
+SECTION_ICON_FOR = {"Circuit & conditions": "pin", "Podium": "trophy", "Key moments": "bolt", "Race story": "trend",
+                    "Tyre strategy": "tyre", "Classification": "flag", "Championship battle": "battle",
+                    "Season calendar": "calendar", "Season results matrix": "grid"}
+
+
+def section(title, subtitle="", icon=None):
+    key = icon or SECTION_ICON_FOR.get(title)
+    badge = f'<span class="sec-icon">{_SVG.format(SECTION_ICONS[key])}</span>' if key in SECTION_ICONS else ""
+    st.markdown(f'<div class="sec">{badge}<h3>{esc(title)}</h3><small>{esc(subtitle)}</small></div>', unsafe_allow_html=True)
 
 
 def kpi(label, value, sub="", accent="#E10600", img=""):
@@ -1208,7 +1248,8 @@ def classification_html(season, rr):
                     f'<small>{esc(team_short_name(r["team"]))}</small></div></div></td>'
                     f'<td>{r["grid"] if r["grid"] else "PL"}</td><td>{mv}</td><td>{int(r["laps"])}</td>'
                     f'<td>{esc(gap_text(r, max_laps))}</td><td>{fl}</td><td>{pts}</td></tr>')
-    st.markdown('<div class="card cls-card"><div class="card-title">Classification</div><div class="cls-scroll"><table class="cls">'
+    section("Classification", "official result · lapped cars shown as laps down")
+    st.markdown('<div class="card cls-card"><div class="cls-scroll"><table class="cls">'
                 '<thead><tr><th>Pos</th><th>Driver</th><th>Grid</th><th>+/−</th><th>Laps</th><th>Time / gap</th><th>Fastest lap</th><th>Pts</th></tr></thead>'
                 f'<tbody>{"".join(rows)}</tbody></table></div></div>', unsafe_allow_html=True)
 
@@ -1237,7 +1278,7 @@ def race_header(season, race, rr, rl, ranges):
         · {esc(team_short_name(win['team']))}</span></div></div></div>""".replace("\n", " "), unsafe_allow_html=True)
 
 
-def tyre_strategy_chart(season, rr, rl):
+def tyre_strategy_chart(season, rr, rl, height=None):
     order = [c for c in rr["code"] if c in set(rl["driver"])]
     bars = {}
     for code in order:
@@ -1270,7 +1311,7 @@ def tyre_strategy_chart(season, rr, rl):
             customdata=[[i[1], i[2], i[2] - i[1] + 1, "used" if i[3] else "new", i[4] if i[4] is not None else "—"] for i in items],
             hovertemplate="<b>%{y}</b> · " + ("No compound data" if unknown else comp.title()) + "<br>Laps %{customdata[0]}–%{customdata[1]} (%{customdata[2]} laps)"
                           "<br>Tyre %{customdata[3]} · age at start %{customdata[4]}<extra></extra>"))
-    style_fig(fig, max(360, 24 * len(order) + 60), legend=False)
+    style_fig(fig, height or max(360, 24 * len(order) + 60), legend=False)
     fig.update_layout(barmode="overlay", bargap=0.25)
     fig.update_yaxes(categoryorder="array", categoryarray=order, autorange="reversed", showgrid=False)
     fig.update_xaxes(title="Lap", range=[0, int(rl["lap"].max()) + 1])
@@ -1406,23 +1447,37 @@ def circuit_map(season, race, rr):
         fig.update_layout(map=map_layout)
     else:
         fig.update_layout(mapbox=map_layout)
-    fig.update_layout(height=400, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor="rgba(0,0,0,0)", showlegend=False,
+    fig.update_layout(height=470, margin=dict(l=0, r=0, t=0, b=0), paper_bgcolor="rgba(0,0,0,0)", showlegend=False,
                       hoverlabel=dict(bgcolor="#141A24", bordercolor="#2B3342", font=dict(family="Titillium Web, sans-serif", color="#EEF2F8")))
     st.plotly_chart(fig, width="stretch", key="hp_circuit_map", config={"displaylogo": False, "scrollZoom": True})
-    laps = int(rr["laps"].max()) if not rr.empty else 0
-    props = outline[4] if outline else {}
-    length_km = None
-    if props.get("length"):
-        length_km = float(props["length"]) / 1000 if float(props["length"]) > 100 else float(props["length"])
-    facts = [("Track length", f"{length_km:.3f} km" if length_km else "—"), ("Race laps", f"{laps}" if laps else "—"),
-             ("Race distance", f"≈ {laps * length_km:.1f} km" if laps and length_km else "—"),
-             ("First Grand Prix", f"{props['firstgp']}" if props.get("firstgp") else "—")]
-    st.markdown('<div class="cfacts">' + "".join(f'<div class="cfact"><small>{k}</small><b>{v}</b></div>' for k, v in facts)
-                + '</div>', unsafe_allow_html=True)
-    source = "Mapbox satellite" if token else "dark street map (add a MAPBOX_TOKEN for satellite imagery)"
+
+
+def circuit_note(race):
+    lat, lon = race.get("lat"), race.get("lon")
+    outline = circuit_outline_for(lat, lon) if not (pd.isna(lat) or pd.isna(lon)) else None
+    source = "Mapbox satellite" if mapbox_token() else "dark street map (add a MAPBOX_TOKEN for satellite imagery)"
     outline_note = ("white dot = start / finish · outline: bacinger/f1-circuits (MIT)" if outline
                     else "outline not available for this venue")
     st.markdown(f'<div class="note">{source} · {outline_note} · scroll to zoom, drag to pan</div>', unsafe_allow_html=True)
+
+
+def circuit_facts_column(race, rr):
+    """Circuit KPIs stacked as tiles (same height as the map)."""
+    lat, lon = race.get("lat"), race.get("lon")
+    outline = circuit_outline_for(lat, lon) if not (pd.isna(lat) or pd.isna(lon)) else None
+    props = outline[4] if outline else {}
+    laps = int(rr["laps"].max()) if not rr.empty else 0
+    length_km = None
+    if props.get("length"):
+        length_km = float(props["length"]) / 1000 if float(props["length"]) > 100 else float(props["length"])
+    tiles = [("📏", "Track length", f"{length_km:.3f} km" if length_km else "—", "one lap"),
+             ("🔄", "Race laps", f"{laps}" if laps else "—", "winner's laps"),
+             ("🏁", "Race distance", f"≈ {laps * length_km:.1f} km" if laps and length_km else "—", "laps × length"),
+             ("📅", "First Grand Prix", f"{props['firstgp']}" if props.get("firstgp") else "—",
+              f"opened {props['opened']}" if props.get("opened") else "")]
+    st.markdown('<div class="wx-col">' + "".join(
+        f'<div class="wx circ"><span>{i}</span><div><small>{l}</small><b>{v}</b></div><div class="wx-spark"><em>{sub}</em></div></div>'
+        for i, l, v, sub in tiles) + '</div>', unsafe_allow_html=True)
 
 
 def sparkline(values, colour, fill=False):
@@ -1470,7 +1525,7 @@ def weather_tiles_column(rl):
     last = int(per_lap.index.max())
     html_tiles = []
     for icon, label, value, sub, col, colour, fill in tiles:
-        spark = sparkline(per_lap[col], colour, fill) if per_lap[col].notna().sum() >= 2 and (col != "rain" or wet) else ""
+        spark = sparkline(per_lap[col], colour, fill) if col == "rain" and wet and per_lap[col].notna().sum() >= 2 else ""
         html_tiles.append(f'<div class="wx" title="{label}: lap 1 → lap {last}"><span>{icon}</span><div><small>{label}</small><b>{value}</b></div>'
                           f'<div class="wx-spark">{spark}<em>{sub}</em></div></div>')
     st.markdown('<div class="wx-col">' + "".join(html_tiles) + '</div>', unsafe_allow_html=True)
@@ -1626,6 +1681,36 @@ def race_story_chart(season, rr, rl, ranges, focus=None):
     show(fig, key="hp_story")
 
 
+def grid_finish_list(season, rr, focus=None):
+    """Compact two-column list (finishing order): grid slot → final position, with places gained or lost."""
+    max_laps = int(rr["laps"].max()) if not rr.empty else 0
+    rows = []
+    for _, r in rr.iterrows():
+        colour = team_colour_for(r["team"], season=season)
+        dim = " dim" if focus and team_short_name(r["team"]) != focus else ""
+        grid = f"P{int(r['grid'])}" if r["grid"] else "PL"
+        if r["classified"]:
+            pos_txt, fin = str(int(r["position"])), f"P{int(r['position'])}"
+            moved = int(r["grid"] - r["position"]) if r["grid"] else None
+            delta = ('<span class="gf-d eq">–</span>' if not moved else
+                     f'<span class="gf-d up">▲{moved}</span>' if moved > 0 else f'<span class="gf-d down">▼{-moved}</span>')
+            tip = f"{r['given']} {r['family']} · started {grid}, finished {fin}"
+            if int(r["laps"]) < max_laps:
+                tip += f" ({max_laps - int(r['laps'])} lap down)"
+        else:
+            pos_txt, fin = "✕", f"L{int(r['laps'])}"
+            delta = '<span class="gf-d out">DNF</span>'
+            tip = f"{r['given']} {r['family']} · started {grid}, retired on lap {int(r['laps'])} · {r['status']}"
+        face = driver_headshot_uri(r["given"], r["family"], season, 70)
+        rows.append(f'<div class="gf-row{dim}" style="--tc:{colour}" title="{esc(tip)}"><span class="gf-pos">{pos_txt}</span>'
+                    f'<img src="{esc(face)}" alt=""><span class="gf-name"><b>{esc(r["code"])}</b><small>{esc(team_short_name(r["team"]))}</small></span>'
+                    f'<span class="gf-move">{grid}<i>→</i>{fin}</span>{delta}</div>')
+    per_col = (len(rows) + 1) // 2
+    st.markdown(f'<div class="gf-card"><div class="card-title">Grid → finish</div>'
+                f'<div class="gf-list" style="grid-template-rows:repeat({per_col},minmax(0,1fr))">{"".join(rows)}</div></div>',
+                unsafe_allow_html=True)
+
+
 def compound_laps(rl):
     """Laps driven on each compound (unknown compounds grouped as 'No data')."""
     comp = rl["compound"].where(rl["compound"].isin(list(COMPOUND_COLOURS)), "NO DATA")
@@ -1672,12 +1757,10 @@ def team_compound_bars(season, rr, rl):
             text=[f"{v:.0%}" if v >= 0.12 else "" for v in vals], textposition="inside", insidetextanchor="middle", textangle=0,
             textfont=dict(size=10, color="#0B0E14"), showlegend=False,
             hovertemplate="%{y} · " + comp.title() + ": %{x:.0%} of laps<extra></extra>"))
-    for i, t in enumerate(order):  # team logo on a light chip at the end of each bar
+    for i, t in enumerate(order):  # team logo at the end of each bar
         logo = image_uri(team_logo_file(t), 120)
         if not logo:
             continue
-        fig.add_shape(type="rect", xref="paper", yref="y", x0=1.015, x1=1.135, y0=i - 0.36, y1=i + 0.36,
-                      fillcolor="rgba(240,244,250,.92)", line=dict(width=0), layer="below")
         fig.add_layout_image(dict(source=logo, xref="paper", yref="y", x=1.075, y=i, sizex=0.105, sizey=0.62,
                                   xanchor="center", yanchor="middle", sizing="contain", layer="above"))
     style_fig(fig, max(250, 27 * len(order) + 50), legend=False)
@@ -1714,12 +1797,15 @@ def render_race_explorer(season, data, laps):
     ranges = neutralised_ranges(rl) if not rl.empty else []
 
     race_header(season, race, rr, rl, ranges)
-    section("Circuit & conditions", "satellite view of the venue · weather = median of all cars across the race")
-    c_map, c_wx = st.columns([1.55, 1], gap="medium")
+    section("Circuit & conditions", "satellite view of the venue · circuit facts · weather = median of all cars across the race")
+    c_map, c_info, c_wx = st.columns([1.5, 0.8, 0.95], gap="small")
     with c_map:
         circuit_map(season, race, rr)
+    with c_info:
+        circuit_facts_column(race, rr)
     with c_wx:
         weather_tiles_column(rl)
+    circuit_note(race)
 
     section("Podium")
     podium_cards(season, rr)
@@ -1742,12 +1828,18 @@ def render_race_explorer(season, data, laps):
         if st.session_state.get("hp_story_focus") not in teams:
             st.session_state.hp_story_focus = "All teams"
         focus = st.segmented_control("Focus on a team", teams, key="hp_story_focus", label_visibility="collapsed")
-        race_story_chart(season, rr, rl, ranges, None if focus in (None, "All teams") else focus)
+        focus = None if focus in (None, "All teams") else focus
+        s_chart, s_list = st.columns([1.75, 1], gap="medium")
+        with s_chart:
+            race_story_chart(season, rr, rl, ranges, focus)
+        with s_list:
+            grid_finish_list(season, rr, focus)
 
         section("Tyre strategy", "stints by compound in finishing order · right: share of laps on each compound")
         t_left, t_right = st.columns([1.6, 1], gap="medium")
         with t_left:
-            tyre_strategy_chart(season, rr, rl)
+            n_teams = rr["team"].nunique()
+            tyre_strategy_chart(season, rr, rl, height=250 + max(250, 27 * n_teams + 50) + 92)
         with t_right:
             st.markdown('<div class="card-title" style="margin-bottom:.2rem">All cars · share of laps</div>', unsafe_allow_html=True)
             tyre_usage_donut(rl)
