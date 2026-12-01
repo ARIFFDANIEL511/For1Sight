@@ -1340,7 +1340,7 @@ def load_race_laps(season):
 
 
 # ---------- layout: narrower sidebar on every page ----------
-SIDEBAR_WIDTH_PX = 230
+SIDEBAR_WIDTH_PX = 215
 
 
 def apply_sidebar_width(width=SIDEBAR_WIDTH_PX, navigation=True):
@@ -1351,10 +1351,16 @@ def apply_sidebar_width(width=SIDEBAR_WIDTH_PX, navigation=True):
             render_sidebar()
         except Exception:
             pass                      # never let the sidebar break a page
+    # Width only while the sidebar is open (aria-expanded="true"), so collapsing keeps working. The inner wrappers
+    # differ between Streamlit versions (newer ones make the sidebar resizable), so every one of them is pinned.
+    sb = "section[data-testid='stSidebar'][aria-expanded='true']"
     st.markdown(
-        f"<style>section[data-testid='stSidebar'][aria-expanded='true']{{width:{width}px !important;min-width:{width}px !important;"
-        f"max-width:{width}px !important;}}section[data-testid='stSidebar'][aria-expanded='true'] > div:first-child{{width:{width}px !important;}}</style>",
+        f"<style>{sb}{{width:{width}px !important;min-width:{width}px !important;max-width:{width}px !important;"
+        f"flex-basis:{width}px !important;}}{sb} > div,{sb} [data-testid='stSidebarContent']{{width:{width}px !important;"
+        f"min-width:{width}px !important;max-width:{width}px !important;}}</style>",
         unsafe_allow_html=True)
+    if navigation:
+        _auto_hide_sidebar_on_page_change()
 
 
 # ---------------------------------------------------------------------------
@@ -1410,6 +1416,34 @@ def _calling_page():
                 return fname.name
         frame = frame.f_back
     return ""
+
+
+def _auto_hide_sidebar_on_page_change():
+    """Collapse the sidebar once the user has moved to another page (the first page keeps it open).
+    A zero-height component script reads the app's own document; it only clicks Streamlit's collapse button."""
+    try:
+        import streamlit.components.v1 as components
+    except Exception:
+        return
+    with st.sidebar:
+        components.html("""<script>
+(function(){
+  const doc = window.parent.document, store = window.parent.sessionStorage;
+  const page = window.parent.location.pathname;
+  let last = null; try { last = store.getItem('fs_last_page'); store.setItem('fs_last_page', page); } catch (e) {}
+  if (last === null || last === page) return;            // first visit or same page: leave the sidebar alone
+  let tries = 0;
+  const hide = () => {
+    const bar = doc.querySelector('section[data-testid="stSidebar"]');
+    const btn = doc.querySelector('[data-testid="stSidebarCollapseButton"] button')
+             || doc.querySelector('[data-testid="stSidebarCollapseButton"]');
+    const open = bar && bar.getAttribute('aria-expanded') !== 'false' && bar.getBoundingClientRect().right > 40;
+    if (open && btn) { btn.click(); return; }
+    if (++tries < 20) setTimeout(hide, 150);
+  };
+  setTimeout(hide, 250);
+})();
+</script>""", height=0)
 
 
 def render_sidebar(current_page=None):

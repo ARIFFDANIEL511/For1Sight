@@ -110,14 +110,15 @@ div[data-testid="stVerticalBlock"]{gap:.85rem;}
 .gp-name{font-family:'Exo 2',sans-serif;font-size:1.45rem;font-weight:900;font-style:italic;line-height:1.05;color:#fff;text-transform:uppercase;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .gp-meta{color:var(--muted);font-size:.84rem;margin-top:.15rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.gp-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem;}
-.gp-strip div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.38rem .6rem;display:flex;flex-direction:column;min-width:0;}
-.gp-strip small{font-size:.56rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:800;white-space:nowrap;}
-.gp-strip b{font-family:'Exo 2',sans-serif;font-size:1.02rem;color:#fff;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.gp-strip{display:grid;grid-template-columns:1.3fr 1fr 1.15fr .9fr;gap:.45rem;}
+.gp-strip div{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:.45rem .7rem;display:flex;flex-direction:column;min-width:0;}
+.gp-strip small{font-size:.58rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:800;white-space:nowrap;}
+.gp-strip b{font-family:'Exo 2',sans-serif;font-size:1.12rem;color:#fff;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 
 /* schedule */
 .tl{position:relative;margin-top:.2rem;}
-.tl-row{display:flex;align-items:center;gap:.6rem;padding:.36rem .5rem;border-radius:9px;font-size:.86rem;}
+.tl-row{display:flex;align-items:center;gap:.6rem;padding:.48rem .55rem;border-radius:9px;font-size:.9rem;}
+.tl{display:flex;flex-direction:column;gap:.15rem;}
 .tl-row .st{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;font-size:.66rem;font-weight:900;
   border:2px solid #3a4558;color:#3a4558;background:#0d1118;}
 .tl-row b{color:#fff;font-weight:600;flex:1;} .tl-row span{color:var(--muted);font-variant-numeric:tabular-nums;}
@@ -125,35 +126,35 @@ div[data-testid="stVerticalBlock"]{gap:.85rem;}
 .tl-row.next{background:rgba(225,6,0,.12);border:1px solid rgba(225,6,0,.45);} .tl-row.next .st{border-color:#E10600;background:#E10600;color:#fff;}
 .tl-row.race{background:rgba(255,209,102,.08);border:1px solid rgba(255,209,102,.38);} .tl-row.race b,.tl-row.race span{color:var(--gold);font-weight:800;}
 .tl-row.race .st{border-color:var(--gold);color:var(--gold);}
-.prog{display:flex;align-items:center;gap:.6rem;margin-top:.3rem;}
+.prog{display:flex;align-items:center;gap:.6rem;margin-top:.45rem;}
 .prog .bar{flex:1;height:7px;border-radius:6px;background:rgba(255,255,255,.07);overflow:hidden;}
 .prog .bar div{height:100%;background:linear-gradient(90deg,var(--red),#ff7b6e);}
 .prog small{color:var(--muted);font-size:.74rem;white-space:nowrap;}
-.stake{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;}
-.stake div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:.32rem .5rem;}
-.stake small{display:block;font-size:.54rem;letter-spacing:.13em;text-transform:uppercase;color:var(--muted);font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.stake b{font-family:'Exo 2',sans-serif;font-size:1.05rem;font-weight:900;color:#fff;}
+.stake{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;margin-top:.15rem;}
+.stake div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:.42rem .6rem;}
+.stake small{display:block;font-size:.56rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:800;line-height:1.25;min-height:1.4em;}
+.stake b{font-family:'Exo 2',sans-serif;font-size:1.25rem;font-weight:900;color:#fff;}
 .empty-note{color:var(--muted);font-size:.9rem;margin-top:.4rem;}
 
 /* podium standing */
 .podium{display:flex;align-items:flex-end;gap:.5rem;margin-top:.3rem;}
 .pd{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;text-align:center;}
-.pd img.face{width:86px;height:86px;border-radius:50%;object-fit:cover;object-position:top center;border:3px solid var(--tc);
+.pd img.face{width:96px;height:96px;border-radius:50%;object-fit:cover;object-position:top center;border:3px solid var(--tc);
   background:radial-gradient(circle,color-mix(in srgb,var(--tc) 35%,#111) 0%,#0e121a 70%);box-shadow:0 0 18px color-mix(in srgb,var(--tc) 40%,transparent);}
-.pd.p1 img.face{width:104px;height:104px;}
-.pd .nm{font-family:'Exo 2',sans-serif;font-weight:900;font-size:1.05rem;color:#fff;margin-top:.3rem;line-height:1;}
-.pd .tm{display:flex;align-items:center;justify-content:center;gap:.25rem;font-size:.68rem;color:var(--muted);margin-top:.15rem;max-width:100%;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pd.p1 img.face{width:116px;height:116px;}
+.pd .nm{font-family:'Exo 2',sans-serif;font-weight:900;font-size:1.2rem;color:#fff;margin-top:.3rem;line-height:1;}
+.pd .fam{font-size:.78rem;color:#DDE4EE;font-weight:700;margin-top:.1rem;line-height:1.15;}
+.pd .tm{display:flex;align-items:center;justify-content:center;gap:.25rem;font-size:.68rem;color:var(--muted);margin-top:.1rem;max-width:100%;line-height:1.2;}
 .pd .tm img{height:12px;}
 .pd .tt{font-size:.7rem;color:#cfd8e6;font-variant-numeric:tabular-nums;margin:.15rem 0 .3rem;}
 .pd .blk{width:100%;border-radius:10px 10px 4px 4px;display:flex;align-items:flex-start;justify-content:center;padding-top:.3rem;position:relative;overflow:hidden;
   background:linear-gradient(180deg,var(--mc),color-mix(in srgb,var(--mc) 35%,#0b0e14));border-top:4px solid var(--tc);}
 .pd .blk b{font-family:'Exo 2',sans-serif;font-size:2.2rem;font-weight:900;font-style:italic;color:rgba(11,13,20,.85);line-height:1;}
 .insights{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;margin-top:.55rem;}
-.insights div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:.32rem .5rem;min-width:0;}
-.insights small{display:block;font-size:.54rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:800;}
-.insights b{display:block;font-size:.82rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.insights span{font-size:.68rem;color:#9fb0c4;}
+.insights div{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:.45rem .6rem;min-width:0;}
+.insights small{display:block;font-size:.55rem;letter-spacing:.1em;line-height:1.25;text-transform:uppercase;color:var(--muted);font-weight:800;}
+.insights b{display:block;font-size:.92rem;margin-top:.1rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.insights span{display:block;font-size:.7rem;color:#9fb0c4;}
 
 /* season at a glance */
 .lead-card,.team-card{position:relative;overflow:hidden;border-radius:14px;padding:14px 16px;height:262px;box-sizing:border-box;
@@ -669,12 +670,12 @@ with left:
                 f"<div class='gp-meta'>{esc(circuit.get('circuitName', ''))} · {esc(loc.get('locality', ''))}, {esc(loc.get('country', ''))}</div></div></div>",
                 unsafe_allow_html=True)
             if lat is not None:
-                circuit_map(lat, lon, outline, circuit.get("circuitName", ""), height=292)
+                circuit_map(lat, lon, outline, circuit.get("circuitName", ""), height=312)
             else:
                 st.info("Circuit coordinates are not available for this Grand Prix.")
             st.markdown(
                 "<div class='gp-strip'>"
-                f"<div><small>Race day · {esc(race_dt.astimezone(DISPLAY_TZ).strftime('%a') if race_dt else '')}</small><b>{esc(race_dt.astimezone(DISPLAY_TZ).strftime('%d %b') if race_dt else 'TBC')}</b></div>"
+                f"<div><small>Race day</small><b>{esc(race_dt.astimezone(DISPLAY_TZ).strftime('%a %d %b') if race_dt else 'TBC')}</b></div>"
                 f"<div><small>Lights out</small><b>{esc(race_dt.astimezone(DISPLAY_TZ).strftime('%H:%M') if race_dt else 'TBC')}</b></div>"
                 f"<div><small>Track length</small><b>{esc(length_txt)}</b></div>"
                 f"<div><small>{'First GP' if props.get('firstgp') else 'Days to go'}</small>"
@@ -693,8 +694,8 @@ with mid:
             if race_dt:
                 tiles = "".join(
                     "<div style='flex:1;background:linear-gradient(180deg,#1b2231,#121722);border:1px solid #2a3242;border-radius:11px;"
-                    "padding:8px 0 6px;text-align:center'><div id='" + i + "' style=\"font-family:'Exo 2',sans-serif;"
-                    "font-size:28px;font-weight:900;font-style:italic;color:#fff;line-height:1\">--</div>"
+                    "padding:11px 0 8px;text-align:center'><div id='" + i + "' style=\"font-family:'Exo 2',sans-serif;"
+                    "font-size:34px;font-weight:900;font-style:italic;color:#fff;line-height:1\">--</div>"
                     "<div style='font-size:9px;letter-spacing:.18em;color:#9AA8BA;margin-top:3px'>" + lab + "</div></div>"
                     for i, lab in [("d", "DAYS"), ("h", "HRS"), ("m", "MIN"), ("s", "SEC")])
                 target_iso = race_dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -705,7 +706,7 @@ with mid:
                     "function tick(){let diff=Math.max(0,target-Date.now())/1000;"
                     "const v={d:Math.floor(diff/86400),h:Math.floor(diff%86400/3600),m:Math.floor(diff%3600/60),s:Math.floor(diff%60)};"
                     "for(const k in v){document.getElementById(k).textContent=String(v[k]).padStart(2,'0');}}"
-                    "tick();setInterval(tick,1000);</script>", height=70)
+                    "tick();setInterval(tick,1000);</script>", height=84)
             sessions = []
             for key, label in SESSION_KEYS:
                 s = next_race.get(key)
@@ -728,8 +729,8 @@ with mid:
                     f"<small>{completed}/{len(schedule) or '—'} rounds</small></div>", unsafe_allow_html=True)
         if not df_d.empty and len(df_d) > 1:
             _gap = df_d.iloc[0].points - df_d.iloc[1].points
-            st.markdown(f"<div class='stake'><div><small>Points still available</small><b>{max_left}</b></div>"
-                        f"<div><small>Leader's margin</small><b>{_gap:g}</b></div>"
+            st.markdown(f"<div class='stake'><div><small>Points left</small><b>{max_left}</b></div>"
+                        f"<div><small>Lead</small><b>{_gap:g}</b></div>"
                         f"<div><small>Leader</small><b>{esc(df_d.iloc[0]['code'])}</b></div></div>", unsafe_allow_html=True)
 
 with right:
@@ -740,7 +741,7 @@ with right:
             res = last_race["Results"]
             top3 = {int(r["position"]): r for r in res[:3]}
             medal = {1: "#FFD166", 2: "#C9D1DC", 3: "#D08A52"}
-            heights = {1: 112, 2: 86, 3: 66}
+            heights = {1: 118, 2: 92, 3: 72}
             cols_html = []
             for p in (2, 1, 3):
                 r = top3.get(p)
@@ -755,7 +756,8 @@ with right:
                     f"<div class='pd p{p}' style='--tc:{tc};--mc:{medal[p]}'>"
                     + (f"<img class='face' src='{face}' alt=''>" if face else "")
                     + f"<div class='nm'>{esc(drv.get('code') or drv['familyName'][:3].upper())}</div>"
-                    f"<div class='tm'>{(f'<img src={chr(39)}{logo}{chr(39)} alt=>' if logo else '')}{esc(drv['familyName'])} · {esc(short_team(team))}</div>"
+                    f"<div class='fam'>{esc(drv['familyName'])}</div>"
+                    f"<div class='tm'>{(f'<img src={chr(39)}{logo}{chr(39)} alt=>' if logo else '')}{esc(short_team(team))}</div>"
                     f"<div class='tt'>{esc(t)}</div>"
                     f"<div class='blk' style='height:{heights[p]}px'><b>{p}</b></div></div>")
             st.markdown(f"<div class='podium'>{''.join(cols_html)}</div>", unsafe_allow_html=True)
@@ -771,7 +773,7 @@ with right:
                  f"finished P{pole['position']}" if pole else ""),
                 ("Fastest lap", fl["Driver"]["familyName"] if fl else "—",
                  fl.get("FastestLap", {}).get("Time", {}).get("time", "") if fl else ""),
-                ("Biggest climber", climb[1]["Driver"]["familyName"] if climb and climb[0] > 0 else "—",
+                ("Top climber", climb[1]["Driver"]["familyName"] if climb and climb[0] > 0 else "—",
                  f"P{climb[1]['grid']} → P{climb[1]['position']} (+{climb[0]})" if climb and climb[0] > 0 else ""),
             ]
             st.markdown("<div class='insights'>" + "".join(
@@ -884,8 +886,8 @@ with tab_champ:
         c1, c2 = st.columns([1.15, 1], gap="small")
         with c1:
             with st.container(key="ovcard_drivers", height=640, border=False):
-                top_n = len(df_d) if st.session_state.get("ov_all_drivers") else 10
-                card_title("Drivers' championship", f"{season} · top {min(top_n, len(df_d))} of {len(df_d)}")
+                top_n = len(df_d)
+                card_title("Drivers' championship", f"{season} · all {len(df_d)} drivers · scroll for more")
                 if not df_d.empty:
                     lead_pts = max(df_d["points"].max(), 1)
                     rows = []
@@ -901,7 +903,6 @@ with tab_champ:
                             f"<div class='lb-bar'><div style='width:{100 * d.points / lead_pts:.1f}%'></div></div>"
                             f"<div class='lb-pts'>{d.points:g}</div><div class='lb-gap'>{gap_txt}</div></div>")
                     st.markdown("<div class='lb'>" + "".join(rows) + "</div>", unsafe_allow_html=True)
-                    st.toggle("Show all drivers", key="ov_all_drivers")
         with c2:
             with st.container(key="ovcard_teams", height=640, border=False):
                 card_title("Constructors' championship", f"{len(df_c)} teams · share of all points")
