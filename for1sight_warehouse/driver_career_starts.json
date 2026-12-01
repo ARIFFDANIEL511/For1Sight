@@ -12,6 +12,14 @@
   },
   "total": 195
  },
+ "norris": {
+  "fetched": "2026-12-01",
+  "per_season": {
+   "2025": 24,
+   "2026": 22
+  },
+  "total": 174
+ },
  "piastri": {
   "fetched": "2026-12-01",
   "per_season": {

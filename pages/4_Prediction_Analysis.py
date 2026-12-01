@@ -28,6 +28,7 @@ from future_race_predictor import (
     validate_warehouse,
 )
 from future_race_predictor import normalize_event_name
+import for1sight_v3 as V3
 
 st.set_page_config(
     page_title="Prediction Analysis | For1Sight",
@@ -43,26 +44,10 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 WAREHOUSE_PATH = ROOT / "for1sight_warehouse" / "prediction_training_v2_8_prerace.parquet"
-# Support both project layouts:
-#   A) models/v2_8/  (older/local layout)
-#   B) v2_8/         (uploaded V2.8 project ZIP layout)
-_MODEL_DIR_CANDIDATES = [
-    ROOT / "models" / "v2_8",
-    ROOT / "v2_8",
-]
-MODEL_DIR = next(
-    (candidate for candidate in _MODEL_DIR_CANDIDATES
-     if (candidate / "gradient_boosting_deployment_v2_8.joblib").is_file()
-     and (candidate / "random_forest_deployment_v2_8.joblib").is_file()
-     and (candidate / "logistic_regression_deployment_v2_8.joblib").is_file()),
-    _MODEL_DIR_CANDIDATES[0],
-)
-MODEL_FILES = {
-    "Logistic Regression": "logistic_regression_deployment_v2_8.joblib",
-    "Random Forest": "random_forest_deployment_v2_8.joblib",
-    "Gradient Boosting": "gradient_boosting_deployment_v2_8.joblib",
-}
-MODEL_METADATA_PATH = MODEL_DIR / "model_metadata.json"
+# V3 finishing-position models (built by build_prediction_training_v3.py + train_v3_models.py)
+MODEL_DIR = ROOT / "models" / "v3"
+MODEL_FILES = dict(V3.MODEL_FILES)
+MODEL_METADATA_PATH = MODEL_DIR / "model_metadata_v3.json"
 PREDICTION_YEAR = 2027
 HISTORICAL_START_YEAR = 2024
 HISTORICAL_END_YEAR = 2026
@@ -517,26 +502,24 @@ def load_cached_historical_catalog(path: str, modified_ns: int):
     return build_historical_event_catalog(warehouse)
 
 
-@st.cache_resource(show_spinner="Loading the V2.8 Gradient Boosting deployment model...")
+@st.cache_resource(show_spinner="Loading the V3 prediction models...")
 def load_models(model_dir: str, artifact_signature: tuple = ()):
-    """Load only the lead V2.8 Gradient Boosting model and verify its feature schema."""
+    """Load the three V3 models and their metadata, and verify the feature schema."""
     folder = Path(model_dir)
     models = {}
     for model_name, filename in MODEL_FILES.items():
         model_path = folder / filename
         if not model_path.is_file():
-            raise FileNotFoundError(f"Missing V2.8 model artifact: {model_path}")
+            raise FileNotFoundError(f"Missing V3 model artifact: {model_path}")
         model = joblib.load(model_path)
         model_features = getattr(model, "feature_names_in_", None)
-        if model_features is not None and list(model_features) != list(FEATURE_COLUMNS):
-            raise ValueError(
-                f"{model_name} feature schema does not match the V2.8 eight-feature contract."
-            )
+        if model_features is not None and list(model_features) != list(V3.V3_FEATURES):
+            raise ValueError(f"{model_name} feature schema does not match the V3 feature list.")
         models[model_name] = model
 
-    metadata = {}
-    if MODEL_METADATA_PATH.is_file():
-        metadata = json.loads(MODEL_METADATA_PATH.read_text(encoding="utf-8"))
+    if not MODEL_METADATA_PATH.is_file():
+        raise FileNotFoundError(f"Missing V3 metadata: {MODEL_METADATA_PATH}")
+    metadata = json.loads(MODEL_METADATA_PATH.read_text(encoding="utf-8"))
     return models, metadata
 
 
@@ -881,15 +864,15 @@ def render_prediction_podium_card(
 
 
 def find_v28_model_dir():
-    """Return a V2.8 folder only when all three deployment artifacts exist."""
-    required_paths = [MODEL_DIR / filename for filename in MODEL_FILES.values()]
+    """Return the V3 model folder only when all three models and the metadata exist."""
+    required_paths = [MODEL_DIR / filename for filename in MODEL_FILES.values()] + [MODEL_METADATA_PATH]
     return MODEL_DIR if all(path.is_file() for path in required_paths) else None
 
 
 def model_artifact_signature(model_dir: Path) -> tuple:
     """Cache key that changes whenever any deployment artifact or metadata changes."""
     paths = [model_dir / filename for filename in MODEL_FILES.values()]
-    paths.append(model_dir / "model_metadata.json")
+    paths.append(MODEL_METADATA_PATH)
     return tuple(
         (path.name, path.stat().st_mtime_ns, path.stat().st_size)
         for path in paths if path.is_file()
@@ -1590,9 +1573,9 @@ def build_consensus_chart(model_predictions: dict, model_names: list, top_n: int
         color_discrete_map={
             "Gradient Boosting": "#E10600",
             "Random Forest": "#55B8F2",
-            "Logistic Regression": "#F5C542",
+            "Linear Regression": "#F5C542",
         },
-        labels={"driver_code": "Driver", "race_win_probability": "Relative model score"},
+        labels={"driver_code": "Driver", "race_win_probability": "Win chance"},
     )
     fig.update_layout(
         template="plotly_dark", height=380, margin=dict(l=8, r=8, t=18, b=8),
@@ -1764,6 +1747,9 @@ PA_CSS = """
 .pa-split-leg small i{width:8px;height:8px;border-radius:2px;display:inline-block;}
 .pa-split-leg b{font-family:'Exo 2',sans-serif;font-size:1.35rem;font-weight:900;color:#fff;}
 @media (max-width:1100px){.pa-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}}
+.pa-note{margin:.2rem 0 1rem;padding:.8rem 1rem;border-radius:12px;font-size:.9rem;line-height:1.45;color:#F3E3B5;
+  background:linear-gradient(135deg,rgba(245,197,66,.14),rgba(26,32,45,.92) 70%);border:1px solid rgba(245,197,66,.45);}
+.pa-note b{color:#FFD873;}
 @media (max-width:1100px){.pa-teams{grid-template-columns:repeat(2,minmax(0,1fr));}.pa-facts{height:auto;}}
 @media (max-width:700px){.pa-podium{flex-direction:column;align-items:stretch}.pa-step{min-height:0!important}}
 </style>
@@ -1794,7 +1780,7 @@ PA_FACT_ICONS = {
     "agree": '<path d="M20 6L9 17l-5-5"/>',
     "grid": '<rect x="4" y="3.5" width="6" height="7" rx="1"/><rect x="14" y="8" width="6" height="7" rx="1"/><rect x="4" y="14" width="6" height="7" rx="1"/>',
 }
-PA_MODEL_SHORT = {"Gradient Boosting": "GB", "Random Forest": "RF", "Logistic Regression": "LR"}
+PA_MODEL_SHORT = {"Gradient Boosting": "GB", "Random Forest": "RF", "Linear Regression": "LR"}
 
 _display_driver_name_fastf1 = display_driver_name
 
@@ -2037,7 +2023,7 @@ def pa_podium_chips(finish: int, score: float, start: int) -> str:
     delta = start - finish
     cls, txt = ("up", f"▲{delta}") if delta > 0 else (("dn", f"▼{-delta}") if delta < 0 else ("eq", "="))
     return ('<div class="chips">'
-            f'<div class="pa-chip ms"><small>Model score</small><b>{score:.1%}</b></div>'
+            f'<div class="pa-chip ms"><small>Win chance</small><b>{score:.1%}</b></div>'
             f'<div class="pa-chip"><small>Grid → finish</small><b>P{start} → P{finish}<i class="{cls}">{txt}</i></b></div>'
             '</div>')
 
@@ -2071,7 +2057,7 @@ def render_prediction_kpis(lead_result: pd.DataFrame, consensus: dict, driver_lo
     cards = [
         pa_kpi("trophy", "Predicted winner", html.escape(last.upper()), f"{html.escape(first)} · {html.escape(team)}", tc,
                face=pa_headshot(code, driver_lookup, 220)),
-        pa_kpi("gap", "Win-score margin", f"{s1 - s2:.1%}",
+        pa_kpi("gap", "Win-chance margin", f"{s1 - s2:.1%}",
                f"<b>{html.escape(code)}</b> {s1:.1%} vs <b>{html.escape(code2)}</b> {s2:.1%} · lead model", "#F5C542",
                extra=(f'<div class="pa-meter"><span style="width:{s1 / max(s1 + s2, 1e-9) * 100:.1f}%;background:{tc}"></span>'
                       f'<span style="flex:1;background:{team_accent_colour(team2)}"></span></div>')),
@@ -2178,8 +2164,8 @@ def build_consensus_dot_chart(model_predictions: dict, model_names: list, roster
     """One row per driver (lead model's top 10), one dot per model at its predicted position."""
     lead = model_predictions[model_names[0]].sort_values("predicted_rank")
     order = [str(c).upper() for c in lead["driver_code"].head(top_n)]
-    colours = {"Gradient Boosting": "#E10600", "Random Forest": "#55B8F2", "Logistic Regression": "#F5C542"}
-    symbols = {"Gradient Boosting": "circle", "Random Forest": "diamond", "Logistic Regression": "square"}
+    colours = {"Gradient Boosting": "#E10600", "Random Forest": "#55B8F2", "Linear Regression": "#F5C542"}
+    symbols = {"Gradient Boosting": "circle", "Random Forest": "diamond", "Linear Regression": "square"}
     fig = go.Figure()
     spread_x, spread_y = [], []
     for code in order:
@@ -2202,7 +2188,7 @@ def build_consensus_dot_chart(model_predictions: dict, model_names: list, roster
                                  marker=dict(size=13, color=colours.get(name, "#AAB5C5"), symbol=symbols.get(name, "circle"),
                                              line=dict(width=1.5, color="#0F131B")),
                                  customdata=frame[["race_win_probability"]].to_numpy(),
-                                 hovertemplate="<b>%{y}</b> · " + name + "<br>Predicted P%{x} · score %{customdata[0]:.1%}<extra></extra>"))
+                                 hovertemplate="<b>%{y}</b> · " + name + "<br>Predicted P%{x} · win chance %{customdata[0]:.1%}<extra></extra>"))
     fig.update_layout(template="plotly_dark", height=420, paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
                       font=dict(family="Titillium Web, sans-serif", color="#C9D3E1", size=13), margin=dict(l=8, r=10, t=34, b=8),
                       legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, bgcolor="rgba(0,0,0,0)"),
@@ -2298,11 +2284,11 @@ st.markdown(PA_CSS, unsafe_allow_html=True)
 st.markdown(
     _flat(f"""
     <div class="pa-hero"><div>
-      <div class="k">FOR1SIGHT · BIG DATA ANALYTICS · V2.8 FUTURE RACE SIMULATOR</div>
+      <div class="k">FOR1SIGHT · BIG DATA ANALYTICS · V3 RACE PREDICTION</div>
       <h1>Race Prediction Lab</h1>
       <div class="s">Pick a Grand Prix, set a hypothetical 2027 starting grid and watch three machine-learning models call the podium.</div>
       <div class="pa-chips"><span><b>2027</b> prediction season</span><span><b>22</b> drivers · fixed 2026 roster</span>
-        <span><b>3</b> ML models</span><span><b>{len(FEATURE_COLUMNS)}</b> model features</span><span>Gradient Boosting · lead model</span></div>
+        <span><b>3</b> ML models</span><span><b>{len(V3.V3_FEATURES)}</b> model features</span><span>Gradient Boosting · lead model</span></div>
     </div><div class="lights" title="Lights out and away we go!"><i></i><i></i><i></i><i></i><i></i></div></div>
     """),
     unsafe_allow_html=True,
@@ -2316,13 +2302,9 @@ if not WAREHOUSE_PATH.exists():
 
 model_dir = find_v28_model_dir()
 if model_dir is None:
-    st.error("The V2.8 deployment model files could not be located.")
-    st.markdown("The following Gradient Boosting model file is required inside `models/v2_8/`:")
-    st.code(
-        "gradient_boosting_deployment_v2_8.joblib\n"
-        "model_metadata.json  (optional)"
-    )
-    st.caption("Expected location: models/v2_8/ or v2_8/")
+    st.error("The V3 prediction models could not be located in `models/v3/`.")
+    st.markdown("Build them once from the project folder:")
+    st.code("python build_prediction_training_v3.py\npython train_v3_models.py")
     st.stop()
 
 try:
@@ -2585,25 +2567,26 @@ if grid:
         key="predict_race_gradient_boosting_v28",
     ):
         try:
-            with st.spinner("Generating V2.8 pre-race features and running all three models..."):
-                feature_frame = build_future_feature_frame(
-                    warehouse=warehouse,
-                    event_norm=event_norm,
-                    race_round=int(reference_round),
-                    grid_codes=grid,
-                    target_year=int(PREDICTION_YEAR),
-                )
-                outputs = predict_event(models, feature_frame, grid)
-                required_models = {"Gradient Boosting", "Random Forest", "Logistic Regression"}
+            with st.spinner("Building V3 pre-race features and simulating the race with all three models..."):
+                constructor_of = {str(code).upper(): str(roster_asof.loc[code, "constructor"]) for code in grid}
+                v3_out = V3.predict_race(models, manifest, warehouse, grid, constructor_of,
+                                         event_norm, int(PREDICTION_YEAR),
+                                         n_sims=int(manifest.get("simulation", {}).get("n_sims", 5000)))
+                grid_agreement = float(v3_out.pop("_grid_form_agreement"))
+                outputs = {}
+                for _name, _res in v3_out.items():
+                    _res = _res.copy()
+                    # the page's two score slots: simulated win chance and simulated podium chance
+                    _res["race_win_probability"] = _res["win_probability"]
+                    _res["raw_win_score"] = _res["podium_probability"]
+                    outputs[_name] = _res
+                required_models = set(MODEL_FILES)
                 missing_models = required_models.difference(outputs)
                 if missing_models:
-                    raise ValueError(
-                        "The V2.8 prediction engine did not return: "
-                        + ", ".join(sorted(missing_models))
-                    )
-            st.session_state.for1sight_model_predictions_v28 = outputs
+                    raise ValueError("The V3 prediction engine did not return: " + ", ".join(sorted(missing_models)))
+            st.session_state.for1sight_model_predictions_v3 = outputs
             st.session_state.for1sight_gb_prediction = outputs["Gradient Boosting"]
-            st.session_state.for1sight_prediction_context_v28 = {
+            st.session_state.for1sight_prediction_context_v3 = {
                 "event": selected_event,
                 "event_norm": event_norm,
                 "prediction_year": int(PREDICTION_YEAR),
@@ -2612,17 +2595,18 @@ if grid:
                 "reference_round": int(reference_round),
                 "grid": list(grid),
                 "signature": current_signature,
+                "grid_form_agreement": grid_agreement,
             }
             _winner_code = str(outputs["Gradient Boosting"].iloc[0]["driver_code"]).upper()
-            st.success("All three V2.8 model predictions completed successfully.")
+            st.success("All three V3 models finished their predictions.")
             st.toast(f"Lights out! Predicted winner: {display_driver_name(_winner_code, driver_lookup)}", icon="🏁")
         except Exception as exc:
             st.error(f"Prediction could not be generated: {exc}")
 
 # ---------------------------------------------------------------------------
-# 04 Prediction results – three V2.8 models
+# 04 Prediction results – three V3 models
 # ---------------------------------------------------------------------------
-model_predictions = st.session_state.get("for1sight_model_predictions_v28")
+model_predictions = st.session_state.get("for1sight_model_predictions_v3")
 # Backward compatibility for a session created before the three-model update.
 if not isinstance(model_predictions, dict):
     legacy_result = st.session_state.get("for1sight_gb_prediction")
@@ -2631,7 +2615,7 @@ if not isinstance(model_predictions, dict):
         if isinstance(legacy_result, pd.DataFrame) else {}
     )
 
-context = st.session_state.get("for1sight_prediction_context_v28", {})
+context = st.session_state.get("for1sight_prediction_context_v3", {})
 active_grid = st.session_state.get("for1sight_scenario_grid")
 active_signature = (
     scenario_signature(selected_event, PREDICTION_YEAR, reference_round, active_grid)
@@ -2662,7 +2646,7 @@ if not model_predictions:
 
 if results_are_current:
     available_models = [
-        name for name in ("Gradient Boosting", "Random Forest", "Logistic Regression")
+        name for name in ("Gradient Boosting", "Random Forest", "Linear Regression")
         if isinstance(model_predictions.get(name), pd.DataFrame)
     ]
     lead_result = model_predictions.get("Gradient Boosting")
@@ -2678,6 +2662,17 @@ if results_are_current:
         f"{context['event']} · 2027 scenario · lead model: Gradient Boosting · history from {context['historical_seasons']}",
     )
 
+    _agree = context.get("grid_form_agreement")
+    _limit = float(manifest.get("grid_realism", {}).get("threshold_p05", 0.44))
+    if _agree is not None and float(_agree) < _limit:
+        st.markdown(
+            f'<div class="pa-note"><b>⚠ This grid is unlike real races.</b> The cars at the front are not the ones '
+            f'with the best recent form (grid-to-form match {float(_agree):.2f}; real races are usually above '
+            f'{_limit:.2f}). The ML models learned that the grid normally reflects car speed, so they trust it. '
+            f'Treat this result as a what-if rather than a realistic forecast.</div>',
+            unsafe_allow_html=True,
+        )
+
     # Podium stage: equal-width blocks on one baseline, P1 tallest (same as Historical Performance)
     render_prediction_podium(lead_result, driver_lookup, roster_asof)
 
@@ -2686,31 +2681,32 @@ if results_are_current:
     section_heading(
         "05",
         "Model predictions",
-        "relative score, raw win probability and how far the three models agree",
+        "simulated win chance, podium chance and how far the three models agree",
     )
 
     score_tab, probability_tab, consensus_tab = st.tabs(
-        ["📊 Relative Model Score", "🏆 Winning Probability", "🤝 Model Consensus"]
+        ["🏆 Win chance", "🥇 Podium chance", "🤝 Model Consensus"]
     )
 
     with score_tab:
         _c_cap, _c_t = st.columns([4, 1], vertical_alignment="center")
         with _c_cap:
-            st.caption("Normalised scores sum to 100% across the 22 drivers in each model. They indicate relative "
-                       "ranking strength, not an independent probability of winning. All three charts share one scale.")
+            st.caption("Share of simulated races each driver wins. Each model predicts every driver's finishing "
+                       "position; the race is then replayed many times with that model's own typical error on unseen "
+                       "seasons added. Sums to 100% per model. All three charts share one scale.")
         with _c_t:
             score_all = st.toggle("Show all 22", key="relative_score_all_v28")
-        pa_model_bar_row(model_predictions, available_models, "race_win_probability", "Relative model score",
+        pa_model_bar_row(model_predictions, available_models, "race_win_probability", "Win chance",
                          roster_asof, driver_lookup, score_all, "score")
 
     with probability_tab:
         _c_cap, _c_t = st.columns([4, 1], vertical_alignment="center")
         with _c_cap:
-            st.caption("Each model's raw positive-class predict_proba output. Not calibrated, so values need not "
-                       "sum to 100% across drivers. All three charts share one scale.")
+            st.caption("Share of simulated races each driver finishes in the top three. Sums to 300% per model "
+                       "(three podium places). All three charts share one scale.")
         with _c_t:
             prob_all = st.toggle("Show all 22", key="winning_probability_all_v28")
-        pa_model_bar_row(model_predictions, available_models, "raw_win_score", "Model win probability",
+        pa_model_bar_row(model_predictions, available_models, "raw_win_score", "Podium chance",
                          roster_asof, driver_lookup, prob_all, "prob")
 
     with consensus_tab:
@@ -2756,18 +2752,25 @@ if results_are_current:
             key="prediction_detail_model_v28",
         )
         table_result = model_predictions[table_model].sort_values("predicted_rank").reset_index(drop=True)
-        display = table_result[["predicted_rank", "driver_code", "starting_grid", "race_win_probability", "raw_win_score"]].copy()
+        display = table_result[["predicted_rank", "driver_code", "starting_grid", "predicted_position_score",
+                                "expected_position", "race_win_probability", "raw_win_score", "points_probability"]].copy()
         display = display.rename(columns={
             "predicted_rank": "Predicted position",
             "driver_code": "Driver",
             "starting_grid": "Starting grid",
-            "race_win_probability": "Relative model score",
-            "raw_win_score": "Raw model win probability",
+            "predicted_position_score": "Model position estimate",
+            "expected_position": "Average simulated finish",
+            "race_win_probability": "Win chance",
+            "raw_win_score": "Podium chance",
+            "points_probability": "Points chance",
         })
         st.dataframe(
             display.style.format({
-                "Relative model score": "{:.2%}",
-                "Raw model win probability": "{:.2%}",
+                "Model position estimate": "{:.2f}",
+                "Average simulated finish": "{:.1f}",
+                "Win chance": "{:.1%}",
+                "Podium chance": "{:.1%}",
+                "Points chance": "{:.1%}",
             }),
             use_container_width=True,
             hide_index=True,
@@ -2784,67 +2787,76 @@ section_heading(
     "How well have these models performed historically, and how does the simulator work?",
 )
 evidence_tab, method_tab, artifact_tab = st.tabs(
-    ["📊 2025 Validation", "🧭 How it works", "🗂️ Artifacts"]
+    ["📊 Tested accuracy", "🧭 How it works", "🗂️ Artifacts"]
 )
 
-with evidence_tab:
-    st.caption(
-        "Independent 2025 validation results across 24 races. These metrics evaluate historical "
-        "model performance; they are not scores from the current hypothetical 2027 scenario."
-    )
-    validation_df = pd.DataFrame([
-        {"Model": "Gradient Boosting", "Top-1 Accuracy": 62.50, "Top-3 Accuracy": 91.67},
-        {"Model": "Logistic Regression", "Top-1 Accuracy": 45.83, "Top-3 Accuracy": 83.33},
-        {"Model": "Random Forest", "Top-1 Accuracy": 45.83, "Top-3 Accuracy": 91.67},
-    ])
-    best = validation_df.sort_values("Top-1 Accuracy", ascending=False).iloc[0]
-    best_cols = st.columns(3, gap="small")
-    with best_cols[0]:
-        metric_card("Best Top-1 model", html.escape(str(best["Model"])), "Picked the exact winner most often")
-    with best_cols[1]:
-        metric_card("Best Top-1 accuracy", f"{best['Top-1 Accuracy']:.1f}%", "Winner correct in 2025 validation")
-    with best_cols[2]:
-        metric_card("Validation sample", "24 races", "2025 season")
+_EVAL_COLS = {"method": "Method", "races": "Races", "top1_pct": "Winner correct (%)",
+              "winner_in_top3_pct": "Winner in top 3 (%)", "podium_hits": "Podium drivers right (of 3)",
+              "top10_hits": "Top-10 drivers right (of 10)", "spearman": "Order correlation",
+              "mae": "Avg. position error", "pick_is_pole_pct": "Picks the pole sitter (%)"}
 
-    validation_col, validation_chart_col = st.columns([1, 1.25])
-    with validation_col:
-        st.dataframe(
-            validation_df.style.format({
-                "Top-1 Accuracy": "{:.2f}%",
-                "Top-3 Accuracy": "{:.2f}%",
-            }),
-            use_container_width=True,
-            hide_index=True,
+
+def _eval_frame(records: list) -> pd.DataFrame:
+    frame = pd.DataFrame(records)
+    return frame[[c for c in _EVAL_COLS if c in frame.columns]].rename(columns=_EVAL_COLS)
+
+
+with evidence_tab:
+    _ev = manifest.get("evaluation", {})
+    _test = _eval_frame(_ev.get("final_test_2026", []))
+    _val = _eval_frame(_ev.get("validation_2025", []))
+    st.caption(
+        "Accuracy on seasons the models had not seen: trained on 2024 → checked on 2025; trained on 2024–2025 → "
+        "tested on 2026. 'Grid order' is the simple rule 'everyone finishes where they start'. These numbers come "
+        "from the saved model metadata, not from the current 2027 scenario."
+    )
+    if not _test.empty:
+        _lead = _test[_test["Method"] == "Gradient Boosting"].iloc[0]
+        _grid = _test[_test["Method"] == "Baseline: grid order"].iloc[0]
+        _c = st.columns(4, gap="small")
+        with _c[0]:
+            metric_card("Winner correct · 2026", f"{_lead['Winner correct (%)']:.1f}%",
+                        f"Gradient Boosting · grid rule {_grid['Winner correct (%)']:.1f}%")
+        with _c[1]:
+            metric_card("Podium drivers right", f"{_lead['Podium drivers right (of 3)']:.2f} / 3",
+                        f"grid rule {_grid['Podium drivers right (of 3)']:.2f}")
+        with _c[2]:
+            metric_card("Order correlation", f"{_lead['Order correlation']:.2f}",
+                        f"1 = perfect order · grid rule {_grid['Order correlation']:.2f}")
+        with _c[3]:
+            metric_card("Test sample", f"{int(_lead['Races'])} races", "2026 season, unseen in training")
+
+        _long = _test.melt(id_vars="Method", value_vars=["Winner correct (%)", "Winner in top 3 (%)"],
+                           var_name="Metric", value_name="Value")
+        _fig = px.bar(_long, x="Method", y="Value", color="Metric", barmode="group",
+                      text=_long["Value"].map(lambda v: f"{v:.1f}%"), color_discrete_sequence=["#e10600", "#55b8f2"])
+        _fig.update_layout(template="plotly_dark", height=340, margin=dict(l=8, r=8, t=20, b=8), yaxis_title="%",
+                           xaxis_title="", yaxis_range=[0, 105], legend_title="2026 test",
+                           plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)")
+        st.plotly_chart(_fig, use_container_width=True, config={"displayModeBar": False})
+
+        _fmt = {"Winner correct (%)": "{:.1f}", "Winner in top 3 (%)": "{:.1f}", "Podium drivers right (of 3)": "{:.2f}",
+                "Top-10 drivers right (of 10)": "{:.2f}", "Order correlation": "{:.3f}", "Avg. position error": "{:.2f}",
+                "Picks the pole sitter (%)": "{:.1f}"}
+        st.markdown("**Final test · trained 2024–2025 → tested on 2026**")
+        st.dataframe(_test.style.format(_fmt), use_container_width=True, hide_index=True)
+        st.markdown("**Validation · trained 2024 → checked on 2025** (model settings were chosen on this season)")
+        st.dataframe(_val.style.format(_fmt), use_container_width=True, hide_index=True)
+        _prob = pd.DataFrame(_ev.get("probability_check_2026", []))
+        if not _prob.empty:
+            st.markdown("**How trustworthy are the win / podium chances? · 2026** (Brier score: lower is better)")
+            st.dataframe(_prob.rename(columns={
+                "model": "Model", "brier_win": "Brier · win", "brier_podium": "Brier · podium", "logloss_win": "Log-loss · win",
+                "mean_p_win_of_actual_winner": "Avg. win chance given to real winners",
+                "mean_p_podium_of_actual_podium": "Avg. podium chance given to real podium finishers"}),
+                use_container_width=True, hide_index=True)
+        st.caption(
+            "Reading: on 2026 the lead model picks the winner as often as the grid rule and is slightly better on podium "
+            "drivers, top-10 drivers, order correlation and position error. With 16 test races these differences are small "
+            "and not statistically conclusive."
         )
-        st.caption("Top-1 = predicted winner is the real winner. Top-3 = real winner is in the predicted top three.")
-    with validation_chart_col:
-        validation_long = validation_df.melt(
-            id_vars="Model",
-            value_vars=["Top-1 Accuracy", "Top-3 Accuracy"],
-            var_name="Metric",
-            value_name="Accuracy",
-        )
-        validation_chart = px.bar(
-            validation_long,
-            x="Model",
-            y="Accuracy",
-            color="Metric",
-            barmode="group",
-            text=validation_long["Accuracy"].map(lambda value: f"{value:.2f}%"),
-            color_discrete_sequence=["#e10600", "#55b8f2"],
-        )
-        validation_chart.update_layout(
-            template="plotly_dark",
-            height=340,
-            margin=dict(l=8, r=8, t=20, b=8),
-            yaxis_title="Accuracy (%)",
-            xaxis_title="",
-            yaxis_range=[0, 100],
-            legend_title="Validation metric",
-            plot_bgcolor="rgba(0,0,0,0)",
-            paper_bgcolor="rgba(0,0,0,0)",
-        )
-        st.plotly_chart(validation_chart, use_container_width=True, config={"displayModeBar": False})
+    else:
+        st.info("No evaluation results were found in the model metadata.")
 
 with method_tab:
     st.markdown(
@@ -2852,9 +2864,10 @@ with method_tab:
         '<span class="pipe-node">Circuit reference</span><span class="pipe-arrow">→</span>'
         '<span class="pipe-node">2026 roster (22)</span><span class="pipe-arrow">→</span>'
         '<span class="pipe-node">Starting grid</span><span class="pipe-arrow">→</span>'
-        f'<span class="pipe-node">{len(FEATURE_COLUMNS)} pre-race features</span><span class="pipe-arrow">→</span>'
-        '<span class="pipe-node">3 models</span><span class="pipe-arrow">→</span>'
-        '<span class="pipe-node">P1–P22 ranking</span>'
+        f'<span class="pipe-node">{len(V3.V3_FEATURES)} pre-race features</span><span class="pipe-arrow">→</span>'
+        '<span class="pipe-node">3 position models</span><span class="pipe-arrow">→</span>'
+        '<span class="pipe-node">Simulated race × 5,000</span><span class="pipe-arrow">→</span>'
+        '<span class="pipe-node">P1–P22 + win / podium chance</span>'
         '</div>',
         unsafe_allow_html=True,
     )
@@ -2864,17 +2877,22 @@ with method_tab:
         1. Select a Grand Prix event reference from the combined 2024–2026 historical catalogue.
         2. Use the fixed 22-driver lineup from the 2026 warehouse season.
         3. Configure a hypothetical starting grid manually, through Top-5 + random fill, or by randomisation.
-        4. Generate the eight V2.8 model features using historical records strictly before the 2027 target season.
-        5. Run the saved deployment models (Gradient Boosting leads) to rank all 22 drivers.
-        6. Review the predicted winner, podium and complete P1–P22 ranking.
+        4. Build the ten V3 pre-race features (recent finishes and points, retirement rate, places gained, results at this
+           Grand Prix, team form, grid slot and gap to the team-mate's slot) from races strictly before 2027.
+        5. Each model (Gradient Boosting leads, plus Random Forest and Linear Regression) predicts every driver's finishing
+           position; the order of these predictions is the P1–P22 ranking.
+        6. The race is replayed 5,000 times, adding each model's own typical error on unseen seasons, to turn positions
+           into win, podium and points chances.
 
         **Important interpretation notes**
         - The prediction target is fixed internally to 2027; no prediction-season selector is shown.
         - The 2026 driver lineup is fixed because the project dataset covers 2024–2026.
-        - The selected event is passed using its existing `event_norm` category because that is part of the trained V2.8 feature schema.
+        - The selected Grand Prix matters through each driver's past results at that event.
         - Different Grand Prix event categories are not automatically merged just because they may use the same physical circuit; the current warehouse does not provide a separate circuit identifier in the validated schema.
         - The simulator does not use 2027 practice, qualifying or live race information.
-        - Relative model scores are for ranking and are not calibrated real-world winning probabilities.
+        - Win and podium chances assume drivers' errors are independent and do not model pit strategy, safety cars or weather.
+        - When the grid is far from the drivers' recent form (much less ordered than in real races), a note warns that the
+          models trust the grid and the result is a what-if.
         - The Top-5 option fills P6–P22 in a random order; the grid itself is a scenario input, not an ML prediction.
         - Historical model evaluation metrics are separate from the interactive 2027 scenario output.
         """
@@ -2885,6 +2903,10 @@ with artifact_tab:
     st.write(f"**Model folder:** `{model_dir.relative_to(ROOT)}`")
     st.write(f"**Prediction target:** {PREDICTION_YEAR}")
     st.write(f"**Fixed driver roster:** {TARGET_SEASON_ROSTER}")
-    st.write(f"**Model feature count:** {len(FEATURE_COLUMNS)}")
-    st.write("**Interactive prediction models:** Gradient Boosting, Random Forest and Logistic Regression")
-    st.write("**Historical validation models:** Gradient Boosting, Logistic Regression, Random Forest")
+    st.write(f"**Model version:** {manifest.get('version', 'V3')} · scikit-learn {manifest.get('sklearn_version', '?')}")
+    st.write(f"**Model features ({len(V3.V3_FEATURES)}):** " + ", ".join(f"`{f}`" for f in V3.V3_FEATURES))
+    st.write("**Models:** Gradient Boosting (lead), Random Forest and Linear Regression (Ridge) · regression of "
+             "log(finishing position)")
+    _split = manifest.get("split", {})
+    st.write(f"**Validation:** {_split.get('validation', '–')} · **Final test:** {_split.get('final_test', '–')} · "
+             f"**Deployed models trained on:** {', '.join(map(str, _split.get('deployment_training_seasons', [])))}")
