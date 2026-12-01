@@ -36,6 +36,11 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 try:
+    from for1sight_landing import show_landing_if_first_visit
+    show_landing_if_first_visit()           # first screen of each visit; stops here until "Enter dashboard"
+except ImportError:
+    pass
+try:
     from for1sight_shared import apply_sidebar_width
     apply_sidebar_width()
 except ImportError:
@@ -577,6 +582,9 @@ def load_model_report(meta: dict) -> dict:
 with st.sidebar:
     if st.button("Refresh live data", icon=":material/refresh:", use_container_width=True):
         st.cache_data.clear()
+        st.rerun()
+    if st.button("Show intro", icon=":material/flag:", use_container_width=True):
+        st.session_state["fs_landing_seen"] = False
         st.rerun()
     st.caption(f"Times in {TZ_LABEL} · live data from the Jolpica (Ergast-compatible) API, cached for 1 hour.")
 
