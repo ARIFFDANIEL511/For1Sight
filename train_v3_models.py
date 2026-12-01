@@ -125,6 +125,30 @@ def simulation_check(models: dict, residuals: dict, test: pd.DataFrame) -> pd.Da
     return pd.DataFrame(out).round(4)
 
 
+def race_by_race(models: dict, residuals: dict, test: pd.DataFrame) -> pd.DataFrame:
+    """One row per test race and method: predicted vs actual winner, podium hits and the simulated
+    win chance each model gave the real winner (used by the Overview page's scorecard)."""
+    rows = []
+    for _, race in test.groupby("event_id"):
+        race = race.sort_values("starting_grid", kind="mergesort").reset_index(drop=True)
+        actual = race.sort_values(TARGET)
+        winner, podium = str(actual.iloc[0]["driver_code"]), set(actual["driver_code"].head(3))
+        info = {"event_id": race["event_id"].iloc[0], "event_name": race["event_name"].iloc[0],
+                "round": int(race["round"].iloc[0]), "actual_winner": winner}
+        for n, m in models.items():
+            log_pred = m.predict(race[V3_FEATURES])
+            order = race.assign(p=log_pred).sort_values(["p", "starting_grid"], kind="mergesort")["driver_code"].tolist()
+            sim = simulate_race(log_pred, residuals[n], n_sims=5000, seed=1)
+            p_win = float(sim["p_win"][race.index[race["driver_code"] == winner][0]])
+            rows.append({**info, "method": n, "predicted_winner": order[0], "top1_correct": order[0] == winner,
+                         "podium_hits": len(podium & set(order[:3])), "p_win_actual_winner": round(p_win, 4)})
+        order = race["driver_code"].tolist()
+        rows.append({**info, "method": "Baseline: grid order", "predicted_winner": order[0], "top1_correct": order[0] == winner,
+                     "podium_hits": len(podium & set(order[:3])), "p_win_actual_winner": None})
+    out = pd.DataFrame(rows).sort_values(["round", "method"]).reset_index(drop=True)
+    return out.astype(object).where(out.notna(), None)          # missing -> JSON null (baseline has no win chance)
+
+
 def main() -> None:
     print("=" * 64, f"\nFOR1SIGHT {VERSION} - MODEL TRAINING\n" + "=" * 64)
     df = pd.read_parquet(DATA)
@@ -141,6 +165,9 @@ def main() -> None:
 
     print("\n3) Probability check on 2026 (simulation uses 2025 validation errors only)")
     sim_check = simulation_check(m2425, res_val, by[2026]); print(sim_check.to_string(index=False))
+    races_2026 = race_by_race(m2425, res_val, by[2026])
+    print("Race-by-race winner picks (2026):",
+          races_2026.groupby("method", sort=False)["top1_correct"].sum().astype(int).to_dict())
 
     # errors from both unseen seasons drive the dashboard's simulation
     residuals = {n: [round(float(v), 5) for v in res_val[n] + res_test[n]] for n in MODEL_FILES}
@@ -171,7 +198,8 @@ def main() -> None:
                   "deployment_training_seasons": [2024, 2025, 2026]},
         "evaluation": {"validation_2025": val.reset_index().to_dict("records"),
                        "final_test_2026": test.reset_index().to_dict("records"),
-                       "probability_check_2026": sim_check.to_dict("records")},
+                       "probability_check_2026": sim_check.to_dict("records"),
+                       "final_test_2026_races": races_2026.to_dict("records")},
         "grid_realism": grid_realism,
         "simulation": {"method": "Monte-Carlo: predicted log-position + resampled out-of-sample errors (2025 + 2026), "
                                  "ranked per simulated race; errors assumed independent between drivers",

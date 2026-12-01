@@ -1343,9 +1343,93 @@ def load_race_laps(season):
 SIDEBAR_WIDTH_PX = 230
 
 
-def apply_sidebar_width(width=SIDEBAR_WIDTH_PX):
-    """Keep the page navigation sidebar narrow so dashboards get the space (only when expanded; collapsing still works)."""
+def apply_sidebar_width(width=SIDEBAR_WIDTH_PX, navigation=True):
+    """Keep the page navigation sidebar narrow so dashboards get the space (only when expanded; collapsing still works),
+    and draw the shared For1Sight sidebar (brand + navigation) on every page."""
+    if navigation:
+        try:
+            render_sidebar()
+        except Exception:
+            pass                      # never let the sidebar break a page
     st.markdown(
         f"<style>section[data-testid='stSidebar'][aria-expanded='true']{{width:{width}px !important;min-width:{width}px !important;"
         f"max-width:{width}px !important;}}section[data-testid='stSidebar'][aria-expanded='true'] > div:first-child{{width:{width}px !important;}}</style>",
         unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------------------
+# Shared sidebar (brand + page navigation) - rendered by every page through apply_sidebar_width()
+# ---------------------------------------------------------------------------
+NAV_PAGES = [
+    ("dashboard.py", "Overview", ":material/space_dashboard:", "Season & model at a glance"),
+    ("pages/1_Historical_Performance.py", "Historical Performance", ":material/history:", "Race explorer"),
+    ("pages/2_Drives_&_Teams.py", "Drivers & Teams", ":material/groups:", "Profiles & team form"),
+    ("pages/3_Driver_Comparison.py", "Driver Comparison", ":material/compare_arrows:", "Head-to-head & telemetry"),
+    ("pages/4_Prediction_Analysis.py", "Prediction Analysis", ":material/insights:", "2027 race prediction"),
+]
+
+SIDEBAR_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,700;0,800;0,900;1,800;1,900&display=swap');
+section[data-testid='stSidebar']{background:linear-gradient(180deg,#0E121A 0%,#0A0D13 60%,#120609 100%) !important;
+  border-right:1px solid rgba(148,163,184,.14) !important;}
+section[data-testid='stSidebar'] [data-testid='stSidebarNav'],
+section[data-testid='stSidebar'] [data-testid='stSidebarNavSeparator']{display:none !important;}
+section[data-testid='stSidebar'] [data-testid='stSidebarUserContent']{padding-top:.4rem !important;}
+.fs-brand{display:flex;align-items:center;gap:.6rem;padding:.2rem .1rem .9rem;border-bottom:1px solid rgba(148,163,184,.14);margin-bottom:.8rem;}
+.fs-brand img{height:15px;filter:brightness(0) invert(1);}
+.fs-brand b{font-family:'Exo 2',sans-serif;font-style:italic;font-weight:900;font-size:1.3rem;color:#fff;letter-spacing:.04em;line-height:1;}
+.fs-brand b span{color:#E10600;}
+.fs-brand small{display:block;font-size:.6rem;letter-spacing:.16em;text-transform:uppercase;color:#7F8EA3;font-weight:700;margin-top:.2rem;}
+.fs-navlabel{font-size:.6rem;letter-spacing:.2em;text-transform:uppercase;color:#6F7C90;font-weight:800;margin:.2rem 0 .35rem .2rem;}
+section[data-testid='stSidebar'] [data-testid='stPageLink'] a{border-radius:10px;padding:.45rem .6rem;border:1px solid transparent;transition:all .15s;}
+section[data-testid='stSidebar'] [data-testid='stPageLink'] a:hover{background:rgba(225,6,0,.10);border-color:rgba(225,6,0,.35);}
+section[data-testid='stSidebar'] [data-testid='stPageLink'] p{font-size:.9rem;font-weight:600;color:#C9D3E1;}
+section[data-testid='stSidebar'] [data-testid='stPageLink'] span[data-testid='stIconMaterial']{color:#8EA0B5;}
+.fs-active{display:flex;align-items:center;gap:.65rem;padding:.5rem .65rem;margin:.1rem 0 .25rem;border-radius:10px;position:relative;
+  background:linear-gradient(100deg,rgba(225,6,0,.30),rgba(225,6,0,.06));border:1px solid rgba(225,6,0,.45);}
+.fs-active::before{content:"";position:absolute;left:-1px;top:8px;bottom:8px;width:3px;border-radius:3px;background:#E10600;box-shadow:0 0 8px #E10600;}
+.fs-active i{font-style:normal;font-family:'Material Symbols Rounded';font-size:1.25rem;color:#fff;line-height:1;}
+.fs-active div b{display:block;font-size:.9rem;color:#fff;font-weight:700;line-height:1.15;}
+.fs-active div small{display:block;font-size:.66rem;color:#FFB4AE;letter-spacing:.04em;}
+.fs-foot{margin-top:.6rem;border-top:1px solid rgba(148,163,184,.14);}
+</style>
+"""
+
+
+def _calling_page():
+    """Path of the page script that called apply_sidebar_width(), relative to the project root."""
+    import sys
+    frame = sys._getframe(1)
+    while frame is not None:
+        fname = Path(frame.f_code.co_filename)
+        if fname.name != Path(__file__).name:
+            try:
+                return fname.resolve().relative_to(PROJECT_ROOT).as_posix()
+            except ValueError:
+                return fname.name
+        frame = frame.f_back
+    return ""
+
+
+def render_sidebar(current_page=None):
+    """Brand header + navigation that replaces Streamlit's default page list on every page."""
+    current = current_page or _calling_page()
+    logo = image_uri(PROJECT_ROOT / "assets" / "icons" / "f1_logo.png", 120)
+    st.markdown(SIDEBAR_CSS, unsafe_allow_html=True)
+    with st.sidebar:
+        st.markdown(
+            "<div class='fs-brand'>" + (f"<img src='{logo}' alt=''>" if logo else "")
+            + "<div><b>For<span>1</span>Sight</b><small>F1 analytics &amp; prediction</small></div></div>"
+            "<div class='fs-navlabel'>Navigation</div>", unsafe_allow_html=True)
+        for path, label, icon, desc in NAV_PAGES:
+            if path == current:
+                glyph = icon.split("/")[-1].strip(":")
+                st.markdown(f"<div class='fs-active'><i>{glyph}</i><div><b>{label}</b><small>{desc}</small></div></div>",
+                            unsafe_allow_html=True)
+            else:
+                try:
+                    st.page_link(path, label=label, icon=icon, use_container_width=True)
+                except Exception:
+                    st.markdown(f"<div style='padding:.4rem .6rem;color:#C9D3E1'>{label}</div>", unsafe_allow_html=True)
+        st.markdown("<div class='fs-foot'></div>", unsafe_allow_html=True)   # divider before page-specific controls

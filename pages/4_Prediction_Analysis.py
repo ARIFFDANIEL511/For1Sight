@@ -1686,6 +1686,10 @@ PA_CSS = """
 .pa-fact .fi svg{width:21px;height:21px;}
 .pa-fact .fx{display:flex;flex-direction:column;min-width:0;}
 .pa-fact b{font-size:1.3rem;}
+/* keep the 3 x 2 fact grid inside its 420px card: rows may not grow past their share */
+.pa-facts{grid-auto-rows:unset;grid-template-rows:repeat(3,minmax(0,1fr));}
+.pa-fact{min-height:0;padding:.55rem .85rem;}
+.pa-fact small,.pa-fact b,.pa-fact span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 /* ---- round 2: plain (non-staggered) starting grid ---- */
 .grid-stage{row-gap:.55rem !important;margin:.4rem 0 1rem !important;}
 .grid-stage .grid-slot,.grid-stage .grid-slot:nth-child(odd),.grid-stage .grid-slot:nth-child(even){margin:0 !important;height:42px !important;}
@@ -1974,12 +1978,14 @@ def pa_circuit_facts(facts: dict, outline, seasons_label: str, catalogue_size: i
     if props.get("length"):
         length = float(props["length"]) / 1000 if float(props["length"]) > 100 else float(props["length"])
     laps = facts.get("laps")
+    _seasons = [x.strip() for x in str(seasons_label or "").replace("–", ",").split(",") if x.strip()]
     cards = [
         ("Track length", f"{length:.3f} km" if length else "—", "one lap of the circuit"),
         ("Race laps", f"{laps}" if laps else "—", f"latest race ({facts.get('winner_year') or '—'})"),
         ("Race distance", f"≈ {laps * length:.1f} km" if laps and length else "—", "laps × track length"),
         ("First Grand Prix", f"{props.get('firstgp')}" if props.get("firstgp") else "—", f"circuit opened {props.get('opened')}" if props.get("opened") else ""),
-        ("In the model's data", seasons_label or "—", f"one of {catalogue_size} events (2024–2026)"),
+        ("Seasons in data", f"{len(_seasons)} season{'s' if len(_seasons) != 1 else ''}" if _seasons else "—",
+         " · ".join(_seasons) if _seasons else f"{catalogue_size} events in the catalogue"),
         ("Last winner here", f"{facts.get('winner') or '—'}" + (f" · {facts['winner_year']}" if facts.get("winner_year") else ""),
          html.escape(str(facts.get("winner_team") or ""))),
     ]
