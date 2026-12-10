@@ -15,7 +15,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-st.set_page_config(page_title="Historical Performance | For1Sight", page_icon="🏁", layout="wide")
+st.set_page_config(page_title="Historical Performance | For1Sight", page_icon="🏁", layout="wide", initial_sidebar_state="expanded")
 
 ROOT = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "pages" else Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:

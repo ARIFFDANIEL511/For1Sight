@@ -34,7 +34,7 @@ st.set_page_config(
     page_title="Prediction Analysis | For1Sight",
     page_icon="🏎️",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 try:
     from for1sight_shared import apply_sidebar_width

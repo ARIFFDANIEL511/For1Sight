@@ -13,7 +13,7 @@ import html
 import streamlit.components.v1 as components
 from pathlib import Path
 
-st.set_page_config(page_title="Driver Statistics | For1Sight", layout="wide")
+st.set_page_config(page_title="Driver Statistics | For1Sight", layout="wide", initial_sidebar_state="expanded")
 try:
     from for1sight_shared import apply_sidebar_width
     apply_sidebar_width()

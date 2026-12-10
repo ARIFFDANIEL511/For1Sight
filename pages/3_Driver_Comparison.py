@@ -21,7 +21,7 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-st.set_page_config(page_title="Driver Comparison | For1Sight", page_icon="🏁", layout="wide")
+st.set_page_config(page_title="Driver Comparison | For1Sight", page_icon="🏁", layout="wide", initial_sidebar_state="expanded")
 try:
     from for1sight_shared import apply_sidebar_width
     apply_sidebar_width()

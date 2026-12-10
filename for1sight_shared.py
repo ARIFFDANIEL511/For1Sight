@@ -1340,38 +1340,47 @@ def load_race_laps(season):
 
 
 # ---------- layout: narrower sidebar on every page ----------
-SIDEBAR_WIDTH_PX = 215
+SIDEBAR_WIDTH_PX = 220
 
 
 def apply_sidebar_width(width=SIDEBAR_WIDTH_PX, navigation=True):
-    """Keep the page navigation sidebar narrow so dashboards get the space (only when expanded; collapsing still works),
-    and draw the shared For1Sight sidebar (brand + navigation) on every page."""
+    """Keep the page navigation sidebar narrow so dashboards get the space, and draw the shared
+    For1Sight sidebar (brand + navigation) on every page. The sidebar stays open when the user
+    changes page (no auto-hide); the user can still collapse it with Streamlit's own button."""
     if navigation:
         try:
             render_sidebar()
         except Exception:
             pass                      # never let the sidebar break a page
-    # Width only while the sidebar is open (aria-expanded="true"), so collapsing keeps working. The inner wrappers
-    # differ between Streamlit versions (newer ones make the sidebar resizable), so every one of them is pinned.
-    sb = "section[data-testid='stSidebar'][aria-expanded='true']"
+    # Width only while the sidebar is open, so collapsing keeps working. Streamlit >= 1.4x marks the state
+    # with data-collapsed="true|false"; older versions use aria-expanded. Both selectors are covered.
+    open_sb = ("section[data-testid='stSidebar'][data-collapsed='false'],"
+               "section[data-testid='stSidebar'][aria-expanded='true']")
+    inner = ",".join(f"{sel} > div,{sel} [data-testid='stSidebarContent']" for sel in open_sb.split(","))
     st.markdown(
-        f"<style>{sb}{{width:{width}px !important;min-width:{width}px !important;max-width:{width}px !important;"
-        f"flex-basis:{width}px !important;}}{sb} > div,{sb} [data-testid='stSidebarContent']{{width:{width}px !important;"
+        f"<style>{open_sb}{{width:{width}px !important;min-width:{width}px !important;max-width:{width}px !important;"
+        f"flex-basis:{width}px !important;}}{inner}{{width:{width}px !important;"
         f"min-width:{width}px !important;max-width:{width}px !important;}}</style>",
         unsafe_allow_html=True)
-    if navigation:
-        _auto_hide_sidebar_on_page_change()
 
 
 # ---------------------------------------------------------------------------
 # Shared sidebar (brand + page navigation) - rendered by every page through apply_sidebar_width()
 # ---------------------------------------------------------------------------
+# (page script, label, icon, short description shown under the link, longer hover tooltip)
 NAV_PAGES = [
-    ("dashboard.py", "Overview", ":material/space_dashboard:", "Season & model at a glance"),
-    ("pages/1_Historical_Performance.py", "Historical Performance", ":material/history:", "Race explorer"),
-    ("pages/2_Drives_&_Teams.py", "Drivers & Teams", ":material/groups:", "Profiles & team form"),
-    ("pages/3_Driver_Comparison.py", "Driver Comparison", ":material/compare_arrows:", "Head-to-head & telemetry"),
-    ("pages/4_Prediction_Analysis.py", "Prediction Analysis", ":material/insights:", "2027 race prediction"),
+    ("dashboard.py", "Overview", ":material/space_dashboard:", "Season at a glance",
+     "Season snapshot: championship standings, latest results, the next race and model highlights."),
+    ("pages/1_Historical_Performance.py", "Historical Performance", ":material/history:", "Season review & race explorer",
+     "Season review (champions, calendar, championship battle, results matrix) and a race explorer with "
+     "lap-by-lap positions, tyre strategy and key moments for any race."),
+    ("pages/2_Drives_&_Teams.py", "Drivers & Teams", ":material/groups:", "Profiles & team form",
+     "Driver and team profiles: season statistics, results, form and team performance."),
+    ("pages/3_Driver_Comparison.py", "Driver Comparison", ":material/compare_arrows:", "Head-to-head & telemetry",
+     "Compare two drivers across a season, then replay one race lap on the circuit with live telemetry."),
+    ("pages/4_Prediction_Analysis.py", "Prediction Analysis", ":material/insights:", "Race outcome prediction",
+     "Choose a season, circuit and starting grid to predict finishing positions, win probabilities and the "
+     "podium with three machine learning models."),
 ]
 
 SIDEBAR_CSS = """
@@ -1381,24 +1390,28 @@ section[data-testid='stSidebar']{background:linear-gradient(180deg,#0E121A 0%,#0
   border-right:1px solid rgba(148,163,184,.14) !important;}
 section[data-testid='stSidebar'] [data-testid='stSidebarNav'],
 section[data-testid='stSidebar'] [data-testid='stSidebarNavSeparator']{display:none !important;}
-section[data-testid='stSidebar'] [data-testid='stSidebarUserContent']{padding-top:.4rem !important;}
-.fs-brand{display:flex;align-items:center;gap:.6rem;padding:.2rem .1rem .9rem;border-bottom:1px solid rgba(148,163,184,.14);margin-bottom:.8rem;}
-.fs-brand img{height:15px;filter:brightness(0) invert(1);}
-.fs-brand b{font-family:'Exo 2',sans-serif;font-style:italic;font-weight:900;font-size:1.3rem;color:#fff;letter-spacing:.04em;line-height:1;}
+section[data-testid='stSidebar'] [data-testid='stSidebarUserContent']{padding:.4rem .7rem 1rem .8rem !important;}
+section[data-testid='stSidebar'] [data-testid='stSidebarHeader']{padding-left:.8rem !important;padding-right:.7rem !important;}
+section[data-testid='stSidebar'] [data-testid='stSidebarContent']{padding-left:0 !important;padding-right:0 !important;}
+.fs-brand{display:flex;flex-direction:column;align-items:center;text-align:center;gap:.55rem;padding:.2rem .1rem .9rem;border-bottom:1px solid rgba(148,163,184,.14);margin-bottom:.8rem;}
+.fs-brand img{height:24px;filter:brightness(0) invert(1);display:block;margin:0 auto;}
+.fs-brand b{font-family:'Exo 2',sans-serif;font-style:italic;font-weight:900;font-size:1.2rem;color:#fff;letter-spacing:.04em;line-height:1;}
 .fs-brand b span{color:#E10600;}
-.fs-brand small{display:block;font-size:.6rem;letter-spacing:.16em;text-transform:uppercase;color:#7F8EA3;font-weight:700;margin-top:.2rem;}
+.fs-brand small{display:block;font-size:.55rem;letter-spacing:.12em;text-transform:uppercase;color:#7F8EA3;font-weight:700;margin-top:.2rem;}
 .fs-navlabel{font-size:.6rem;letter-spacing:.2em;text-transform:uppercase;color:#6F7C90;font-weight:800;margin:.2rem 0 .35rem .2rem;}
 section[data-testid='stSidebar'] [data-testid='stPageLink'] a{border-radius:10px;padding:.45rem .6rem;border:1px solid transparent;transition:all .15s;}
 section[data-testid='stSidebar'] [data-testid='stPageLink'] a:hover{background:rgba(225,6,0,.10);border-color:rgba(225,6,0,.35);}
-section[data-testid='stSidebar'] [data-testid='stPageLink'] p{font-size:.9rem;font-weight:600;color:#C9D3E1;}
+section[data-testid='stSidebar'] [data-testid='stPageLink'] p{font-size:.83rem;font-weight:600;color:#C9D3E1;}
 section[data-testid='stSidebar'] [data-testid='stPageLink'] span[data-testid='stIconMaterial']{color:#8EA0B5;}
 .fs-active{display:flex;align-items:center;gap:.65rem;padding:.5rem .65rem;margin:.1rem 0 .25rem;border-radius:10px;position:relative;
   background:linear-gradient(100deg,rgba(225,6,0,.30),rgba(225,6,0,.06));border:1px solid rgba(225,6,0,.45);}
 .fs-active::before{content:"";position:absolute;left:-1px;top:8px;bottom:8px;width:3px;border-radius:3px;background:#E10600;box-shadow:0 0 8px #E10600;}
 .fs-active i{font-style:normal;font-family:'Material Symbols Rounded';font-size:1.25rem;color:#fff;line-height:1;}
-.fs-active div b{display:block;font-size:.9rem;color:#fff;font-weight:700;line-height:1.15;}
+.fs-active div b{display:block;font-size:.83rem;color:#fff;font-weight:700;line-height:1.15;}
 .fs-active div small{display:block;font-size:.66rem;color:#FFB4AE;letter-spacing:.04em;}
 .fs-foot{margin-top:.6rem;border-top:1px solid rgba(148,163,184,.14);}
+.fs-desc{font-size:.68rem;line-height:1.25;color:#7F8EA3;margin:-.95rem 0 .15rem 2.35rem;}
+section[data-testid='stSidebar'] [data-testid='stPageLink'] p{white-space:normal;line-height:1.2;}
 </style>
 """
 
@@ -1418,34 +1431,6 @@ def _calling_page():
     return ""
 
 
-def _auto_hide_sidebar_on_page_change():
-    """Collapse the sidebar once the user has moved to another page (the first page keeps it open).
-    A zero-height component script reads the app's own document; it only clicks Streamlit's collapse button."""
-    try:
-        import streamlit.components.v1 as components
-    except Exception:
-        return
-    with st.sidebar:
-        components.html("""<script>
-(function(){
-  const doc = window.parent.document, store = window.parent.sessionStorage;
-  const page = window.parent.location.pathname;
-  let last = null; try { last = store.getItem('fs_last_page'); store.setItem('fs_last_page', page); } catch (e) {}
-  if (last === null || last === page) return;            // first visit or same page: leave the sidebar alone
-  let tries = 0;
-  const hide = () => {
-    const bar = doc.querySelector('section[data-testid="stSidebar"]');
-    const btn = doc.querySelector('[data-testid="stSidebarCollapseButton"] button')
-             || doc.querySelector('[data-testid="stSidebarCollapseButton"]');
-    const open = bar && bar.getAttribute('aria-expanded') !== 'false' && bar.getBoundingClientRect().right > 40;
-    if (open && btn) { btn.click(); return; }
-    if (++tries < 20) setTimeout(hide, 150);
-  };
-  setTimeout(hide, 250);
-})();
-</script>""", height=0)
-
-
 def render_sidebar(current_page=None):
     """Brand header + navigation that replaces Streamlit's default page list on every page."""
     current = current_page or _calling_page()
@@ -1456,14 +1441,15 @@ def render_sidebar(current_page=None):
             "<div class='fs-brand'>" + (f"<img src='{logo}' alt=''>" if logo else "")
             + "<div><b>For<span>1</span>Sight</b><small>F1 analytics &amp; prediction</small></div></div>"
             "<div class='fs-navlabel'>Navigation</div>", unsafe_allow_html=True)
-        for path, label, icon, desc in NAV_PAGES:
+        for path, label, icon, desc, tip in NAV_PAGES:
             if path == current:
                 glyph = icon.split("/")[-1].strip(":")
-                st.markdown(f"<div class='fs-active'><i>{glyph}</i><div><b>{label}</b><small>{desc}</small></div></div>",
-                            unsafe_allow_html=True)
+                st.markdown(f"<div class='fs-active' title='{html.escape(tip, quote=True)}'><i>{glyph}</i>"
+                            f"<div><b>{label}</b><small>{desc}</small></div></div>", unsafe_allow_html=True)
             else:
                 try:
-                    st.page_link(path, label=label, icon=icon, use_container_width=True)
+                    st.page_link(path, label=label, icon=icon, help=tip, use_container_width=True)
+                    st.markdown(f"<div class='fs-desc'>{html.escape(desc)}</div>", unsafe_allow_html=True)
                 except Exception:
                     st.markdown(f"<div style='padding:.4rem .6rem;color:#C9D3E1'>{label}</div>", unsafe_allow_html=True)
         st.markdown("<div class='fs-foot'></div>", unsafe_allow_html=True)   # divider before page-specific controls
