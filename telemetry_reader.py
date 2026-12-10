@@ -79,6 +79,9 @@ LOCAL_AUDIT_DIR = LOCAL_GOLD_DIR / "telemetry_audit"
 LOCAL_PAIRS_DIR = LOCAL_GOLD_DIR / "comparison_candidates"
 HF_DATASET = _setting("FOR1SIGHT_HF_DATASET", "").strip()
 HF_SILVER_DIR = _setting("FOR1SIGHT_HF_SILVER_DIR", "race_telemetry").strip().strip("/")
+# Local copy of the Silver partitions prepared for the Hugging Face upload. When it
+# exists (local development), it is read directly, so no download or HF setting is needed.
+LOCAL_SILVER_DIR = PROJECT_ROOT / "hf_upload" / HF_SILVER_DIR
 
 SAMPLE_COLUMNS = [
     "year", "event_name", "event_slug", "session_type", "driver_code",
@@ -300,7 +303,10 @@ def _cloud_audit(year: int, event_slug: str, driver_a: str, driver_b: str, lap_n
 
 @st.cache_resource(show_spinner=False)
 def _download_silver_partition(year: int, event_slug: str) -> str:
-    """Download (once per server) the Silver partition for one race from Hugging Face."""
+    """Locate the Silver partition for one race: local copy first, else download from Hugging Face."""
+    local_folder = LOCAL_SILVER_DIR / f"year={int(year)}" / f"event_slug={event_slug}"
+    if local_folder.is_dir() and any(local_folder.glob("*.parquet")):
+        return str(local_folder)
     if not HF_DATASET:
         raise TelemetryDataError(
             "FOR1SIGHT_HF_DATASET is not set, so the cloud Silver telemetry cannot be located."

@@ -1100,7 +1100,7 @@ def render_race_telemetry_section(
         for code in (code_a, code_b)
     }
     with st.container(key="dccard_replay"):
-        dc_card_title("Interactive replay", "▶ Play or drag the slider · live telemetry cards on the left · track colour = distance between the cars (m)")
+        dc_card_title("Interactive replay", "▶ Play or drag the slider · A = solid marker, B = white marker · live telemetry on the right")
         if map_quality_a is not True or map_quality_b is not True:
             st.warning("Interactive replay is disabled because Gold does not confirm track-map quality for both drivers.")
         else:
@@ -1109,6 +1109,7 @@ def render_race_telemetry_section(
                     replay_profiles[code_a], replay_profiles[code_b],
                     code_a=code_a, code_b=code_b, name_a=name_a, name_b=name_b,
                     color_a=color_a, color_b=color_b, playback_speed=0.5, frame_count=120, compact=False,
+                    same_team=str(driver_a.get("team_name", "")).casefold() == str(driver_b.get("team_name", "")).casefold(),
                 )
                 render_plotly_chart(replay_fig, scroll_zoom=True, extra_height=40)
             except ValueError as exc:
