@@ -204,15 +204,14 @@ html, body, [class*="css"], .stMarkdown, .stTabs { font-family:'Titillium Web',s
 [data-testid="stBaseButton-segmented_controlActive"], button[kind="segmented_controlActive"]{
   background:#E10600 !important;border-color:#E10600 !important;color:#fff !important;}
 [data-testid="stBaseButton-segmented_controlActive"] *, button[kind="segmented_controlActive"] *{color:#fff !important;}
-.st-key-champ_row [data-testid="stHorizontalBlock"]{align-items:stretch !important;}
-.st-key-champ_row [data-testid="stColumn"], .st-key-champ_row [data-testid="column"]{display:flex;flex-direction:column;}
-.st-key-champ_row [data-testid="stColumn"] > div, .st-key-champ_row [data-testid="column"] > div,
-.st-key-champ_row [data-testid="stVerticalBlock"], .st-key-champ_row [data-testid="stVerticalBlockBorderWrapper"],
-.st-key-champ_row [data-testid="stElementContainer"], .st-key-champ_row [data-testid="element-container"],
-.st-key-champ_row [data-testid="stMarkdown"], .st-key-champ_row [data-testid="stMarkdownContainer"]{
-  flex:1 1 auto;display:flex;flex-direction:column;width:100%;}
-.st-key-champ_row .champ{flex:1 1 auto;}
-@media (max-width:1250px){.champ-head{flex-wrap:wrap}.champ-donut{width:100%;justify-content:center}}
+/* Leader cards: one full-width card per section; two inner columns that collapse based on
+   the card's own width (container queries), so opening the sidebar never squeezes them. */
+.champ-wrap{container-type:inline-size;}
+.champ.champ-wide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:1rem 2.2rem;
+  min-height:0;height:auto;align-items:center;}
+.champ-left,.champ-right{display:flex;flex-direction:column;gap:.9rem;min-width:0;container-type:inline-size;}
+@container (max-width:1000px){.champ.champ-wide{grid-template-columns:minmax(0,1fr);}}
+@container (max-width:520px){.champ-head{flex-wrap:wrap}.champ-donut{width:100%;justify-content:center}}
 .card-title{font-size:.68rem;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:800;margin-bottom:.55rem;}
 .card-title span{letter-spacing:.02em;text-transform:none;font-weight:600;color:#6f7f93;margin-left:.4rem;}
 .card{height:100%;box-sizing:border-box;}
@@ -371,6 +370,8 @@ SECTION_ICONS = {
     "battle": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     "calendar": '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
     "grid": '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M3.5 15h17M9.5 4v16"/>',
+    "medal": '<circle cx="12" cy="15" r="5"/><path d="M8.6 11.3 6 3h4l2 5 2-5h4l-2.6 8.3"/><path d="M12 13v4"/>',
+    "shield": '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>',
 }
 SECTION_ICON_FOR = {"Circuit & conditions": "pin", "Podium": "trophy", "Key moments": "bolt", "Race story": "trend",
                     "Tyre strategy": "tyre", "Classification": "flag", "Championship battle": "battle",
@@ -667,7 +668,7 @@ def champion_cards(season, data, complete, laps):
     rounds_done = len(cal)
     scheduled = load_scheduled_race_count(season)
     stage = "" if complete else f" · after R{rounds_done}{' of ' + str(scheduled) if scheduled else ''}"
-    left, right = st.container(key="champ_row").columns(2, gap="medium")
+    stage_text = f"{season}{stage}"
 
     # ---------------- drivers' champion / leader ----------------
     did = drivers.index[0]
@@ -692,21 +693,26 @@ def champion_cards(season, data, complete, laps):
         bars.append(stat_bar("Laps led", f"{mine_led:,} / {len(lead_laps):,}", mine_led / max(len(lead_laps), 1), "#FFD166"))
     facts = [f"<b>{poles}×</b> fastest in qualifying", f"<b>{fastest}</b> fastest laps", f"Led the table <b>{led_rounds}/{rounds_done}</b> rounds",
              f"<b>{d['points'] / max(rounds_done, 1):.1f}</b> pts per round"]
-    with left:
-        st.markdown(f"""<div class="champ" style="--tc:{colour}">
-          <div class="champ-head">
-            <img class="champ-photo" src="{esc(driver_headshot_uri(d['given'], d['family'], season, 320))}" alt="">
-            <div class="champ-id"><div class="champ-kicker">{"Drivers' champion" if complete else "Championship leader"} · {season}{stage}</div>
-              <div class="champ-name {name_size_class(d['family'])}"><span>{esc(d['given'])}</span>{esc(d['family'])}</div>
-              <div class="champ-team"><i class="tdot"></i>{esc(team_short_name(d['team']))}</div>
-              <div class="champ-pts"><b>{d['points']:g}</b> pts <em>{margin}</em></div></div>
-            <div class="champ-donut">{svg_donut(segs, str(starts), "races")}{donut_legend(segs)}</div>
-          </div>
-          <div>{form_strip(mine, cal)}</div>
-          <div>{points_strip(mine, cal, colour)}</div>
-          <div class="champ-bars">{''.join(bars)}</div>
-          <div class="champ-facts">{''.join(f'<span>{f}</span>' for f in facts)}</div>
-        </div>""".replace("\n", " "), unsafe_allow_html=True)
+    section("Drivers' champion" if complete else "Championship leader",
+            f"{stage_text} · race record, season form and points per round", icon="medal")
+    st.markdown(f"""<div class="champ-wrap"><div class="champ champ-wide" style="--tc:{colour}">
+      <div class="champ-left">
+        <div class="champ-head">
+          <img class="champ-photo" src="{esc(driver_headshot_uri(d['given'], d['family'], season, 320))}" alt="">
+          <div class="champ-id">
+            <div class="champ-name {name_size_class(d['family'])}"><span>{esc(d['given'])}</span>{esc(d['family'])}</div>
+            <div class="champ-team"><i class="tdot"></i>{esc(team_short_name(d['team']))}</div>
+            <div class="champ-pts"><b>{d['points']:g}</b> pts <em>{margin}</em></div></div>
+          <div class="champ-donut">{svg_donut(segs, str(starts), "races")}{donut_legend(segs)}</div>
+        </div>
+        <div class="champ-bars">{''.join(bars)}</div>
+        <div class="champ-facts">{''.join(f'<span>{f}</span>' for f in facts)}</div>
+      </div>
+      <div class="champ-right">
+        <div>{form_strip(mine, cal)}</div>
+        <div>{points_strip(mine, cal, colour)}</div>
+      </div>
+    </div></div>""".replace("\n", " "), unsafe_allow_html=True)
 
     # ---------------- constructors' champion / leader ----------------
     tp = data["team_points"].iloc[-1].sort_values(ascending=False)
@@ -743,21 +749,26 @@ def champion_cards(season, data, complete, laps):
     tlogo = image_uri(team_logo_file(team), 200)
     car_path = find_car_image(team, season)
     car = image_uri(car_path, 700, as_jpeg=str(car_path).lower().endswith((".jpg", ".jpeg"))) if car_path else ""
-    with right:
-        st.markdown(f"""<div class="champ" style="--tc:{tcol}">
-          <div class="champ-head">
-            <div class="champ-logo">{f'<img src="{esc(tlogo)}" alt="">' if tlogo else ''}</div>
-            <div class="champ-id"><div class="champ-kicker">{"Constructors' champion" if complete else "Constructors' leader"} · {season}{stage}</div>
-              <div class="champ-name {name_size_class(team_short_name(team))}">{esc(team_short_name(team))}</div>
-              <div class="champ-pts"><b>{tp.iloc[0]:g}</b> pts <em>{tmargin}</em></div>
-              {f'<img class="champ-car" src="{esc(car)}" alt="">' if car else ''}</div>
-            <div class="champ-donut">{svg_donut(seg_t, f"{tp.iloc[0]:g}", "points")}{donut_legend(seg_t)}</div>
-          </div>
-          <div class="cdrvs">{''.join(rows_html)}</div>
-          <div>{points_strip(trows, cal, tcol)}</div>
-          <div class="champ-bars">{''.join(tbars)}</div>
-          <div class="champ-facts">{''.join(f'<span>{f}</span>' for f in tfacts)}</div>
-        </div>""".replace("\n", " "), unsafe_allow_html=True)
+    section("Constructors' champion" if complete else "Constructors' leader",
+            f"{stage_text} · team points, driver split and points per round", icon="shield")
+    st.markdown(f"""<div class="champ-wrap"><div class="champ champ-wide" style="--tc:{tcol}">
+      <div class="champ-left">
+        <div class="champ-head">
+          <div class="champ-logo">{f'<img src="{esc(tlogo)}" alt="">' if tlogo else ''}</div>
+          <div class="champ-id">
+            <div class="champ-name {name_size_class(team_short_name(team))}">{esc(team_short_name(team))}</div>
+            <div class="champ-pts"><b>{tp.iloc[0]:g}</b> pts <em>{tmargin}</em></div>
+            {f'<img class="champ-car" src="{esc(car)}" alt="">' if car else ''}</div>
+          <div class="champ-donut">{svg_donut(seg_t, f"{tp.iloc[0]:g}", "points")}{donut_legend(seg_t)}</div>
+        </div>
+        <div class="cdrvs">{''.join(rows_html)}</div>
+      </div>
+      <div class="champ-right">
+        <div>{points_strip(trows, cal, tcol)}</div>
+        <div class="champ-bars">{''.join(tbars)}</div>
+        <div class="champ-facts">{''.join(f'<span>{f}</span>' for f in tfacts)}</div>
+      </div>
+    </div></div>""".replace("\n", " "), unsafe_allow_html=True)
 
 
 def winners_by_round(data, season):
